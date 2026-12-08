@@ -58,7 +58,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Named so cached builds can exclude it with buildx --no-cache-filter=runtime,
 # the same as the main image: a reused layer cache would otherwise freeze the
 # package set at whenever the apk upgrade below first ran.
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 
 # Upgrade base packages so security patches in the 3.24 line land even when the
 # alpine:3.24 tag itself lags. Same deliberate trade-off as the main image:
