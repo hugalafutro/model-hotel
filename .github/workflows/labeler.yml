@@ -1,12 +1,17 @@
 name: Label PRs
 
 # Auto-labels pure-Bellhop PRs (see .github/labeler.yml) so the MH/FD release
-# notes can exclude them via release.yml. pull_request_target runs the workflow
-# definition from master, so a PR cannot alter its own labeling rules; the
-# labeler only reads the PR's changed-file list and never checks out PR code.
+# notes can exclude them via release.yml. The labeler only reads the PR's
+# changed-file list through the API and never checks out PR code.
+#
+# Runs on pull_request, not pull_request_target: GitHub blocks
+# pull_request_target on public repositories by default (startup_failure:
+# "GitHub restricts `pull_request_target` on public repositories by default").
+# A fork PR gets a read-only token under pull_request and cannot write labels,
+# so the job skips forks; label those by hand.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -15,6 +20,7 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
