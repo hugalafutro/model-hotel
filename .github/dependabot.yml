@@ -30,6 +30,14 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # The runtime image stays on Alpine 3.24: it is the last release that ships
+    # postgresql16-client (3.25 has 17, 18 and 19 only). A newer pg_dump writes
+    # "SET transaction_timeout" into its dumps, which fails pg_restore against
+    # the postgres:16 server. Drop this when the server image and the client
+    # move to a newer PostgreSQL major together.
+    ignore:
+      - dependency-name: "alpine"
+        versions: [">=3.25"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
