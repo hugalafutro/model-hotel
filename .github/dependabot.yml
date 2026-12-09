@@ -30,6 +30,16 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Both runtime images (Dockerfile and Dockerfile.frontdesk) stay on Alpine
+    # 3.24. The main image needs it: 3.24 is the last release that ships
+    # postgresql16-client (3.25 has 17, 18 and 19 only), and a newer pg_dump
+    # writes "SET transaction_timeout" into its dumps, which fails pg_restore
+    # against the postgres:16 server. Front Desk installs no Postgres client
+    # and is held only to keep the two images on one base. Drop this when the
+    # server image and the client move to a newer PostgreSQL major together.
+    ignore:
+      - dependency-name: "alpine"
+        versions: [">=3.25"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
