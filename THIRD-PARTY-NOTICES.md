@@ -6,7 +6,7 @@ Model Hotel is distributed under the MIT License (see [LICENSE](./LICENSE)).
 It bundles the third-party open-source components listed below; each is the
 property of its respective authors and is used under the terms reproduced here.
 
-_59 Go modules, 234 npm packages (regenerate with `make notices`)._
+_60 Go modules, 234 npm packages (regenerate with `make notices`)._
 
 ## Fonts
 
@@ -18,9 +18,9 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 |---|---|---|---|
 | [github.com/beorn7/perks](https://github.com/beorn7/perks) | v1.0.1 | Go | MIT |
 | [github.com/boombuler/barcode](https://github.com/boombuler/barcode) | v1.0.1-0.20190219062509-6c824513bacc | Go | MIT |
-| [github.com/cenkalti/backoff/v5](https://github.com/cenkalti/backoff/v5) | v5.0.3 | Go | MIT |
+| [github.com/cenkalti/backoff/v7](https://github.com/cenkalti/backoff/v7) | v7.0.3 | Go | MIT |
 | [github.com/cespare/xxhash/v2](https://github.com/cespare/xxhash/v2) | v2.3.0 | Go | MIT |
-| [github.com/coreos/go-oidc/v3](https://github.com/coreos/go-oidc/v3) | v3.21.0 | Go | Apache-2.0 |
+| [github.com/coreos/go-oidc/v3](https://github.com/coreos/go-oidc/v3) | v3.22.0 | Go | Apache-2.0 |
 | [github.com/dustin/go-humanize](https://github.com/dustin/go-humanize) | v1.1.0 | Go | MIT |
 | [github.com/fxamacker/cbor/v2](https://github.com/fxamacker/cbor/v2) | v2.10.0 | Go | MIT |
 | [github.com/go-chi/chi/v5](https://github.com/go-chi/chi/v5) | v5.5.0 | Go | MIT |
@@ -33,7 +33,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [github.com/golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt/v5) | v5.3.1 | Go | MIT |
 | [github.com/google/go-tpm](https://github.com/google/go-tpm) | v0.9.8 | Go | Apache-2.0 |
 | [github.com/google/uuid](https://github.com/google/uuid) | v1.6.0 | Go | BSD-3-Clause |
-| [github.com/grpc-ecosystem/grpc-gateway/v2](https://github.com/grpc-ecosystem/grpc-gateway/v2) | v2.30.0 | Go | BSD-3-Clause |
+| [github.com/grpc-ecosystem/grpc-gateway/v2](https://github.com/grpc-ecosystem/grpc-gateway/v2) | v2.34.0 | Go | BSD-3-Clause |
 | [github.com/jackc/pgpassfile](https://github.com/jackc/pgpassfile) | v1.0.0 | Go | MIT |
 | [github.com/jackc/pgservicefile](https://github.com/jackc/pgservicefile) | v0.0.0-20240606120523-5a60cdf6a761 | Go | MIT |
 | [github.com/jackc/pgx/v5](https://github.com/jackc/pgx/v5) | v5.13.0 | Go | MIT |
@@ -49,32 +49,33 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [github.com/remyoudompheng/bigfft](https://github.com/remyoudompheng/bigfft) | v0.0.0-20230129092748-24d4a6f8daec | Go | BSD-3-Clause |
 | [github.com/tinylib/msgp](https://github.com/tinylib/msgp) | v1.6.4 | Go | MIT |
 | [github.com/x448/float16](https://github.com/x448/float16) | v0.8.4 | Go | MIT |
-| [go.opentelemetry.io/auto/sdk](https://go.opentelemetry.io/auto/sdk) | v1.2.1 | Go | Apache-2.0 |
+| [go.opentelemetry.io/auto/sdk](https://go.opentelemetry.io/auto/sdk) | v1.2.2 | Go | Apache-2.0 |
 | [go.opentelemetry.io/contrib/bridges/otelslog](https://go.opentelemetry.io/contrib/bridges/otelslog) | v0.21.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel](https://go.opentelemetry.io/otel) | v1.47.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc](https://go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc) | v0.23.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp](https://go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp) | v0.23.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/log](https://go.opentelemetry.io/otel/log) | v1.47.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/metric](https://go.opentelemetry.io/otel/metric) | v1.47.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/sdk](https://go.opentelemetry.io/otel/sdk) | v1.47.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/sdk/log](https://go.opentelemetry.io/otel/sdk/log) | v1.47.0 | Go | Apache-2.0 |
-| [go.opentelemetry.io/otel/trace](https://go.opentelemetry.io/otel/trace) | v1.47.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel](https://go.opentelemetry.io/otel) | v1.48.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc](https://go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc) | v0.24.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp](https://go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp) | v0.24.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/log](https://go.opentelemetry.io/otel/log) | v1.48.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/metric](https://go.opentelemetry.io/otel/metric) | v1.48.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/sdk](https://go.opentelemetry.io/otel/sdk) | v1.48.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/sdk/log](https://go.opentelemetry.io/otel/sdk/log) | v1.48.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/otel/trace](https://go.opentelemetry.io/otel/trace) | v1.48.0 | Go | Apache-2.0 |
 | [go.opentelemetry.io/proto/otlp](https://go.opentelemetry.io/proto/otlp) | v1.11.0 | Go | Apache-2.0 |
-| [golang.org/x/crypto](https://golang.org/x/crypto) | v0.59.0 | Go | BSD-3-Clause |
-| [golang.org/x/net](https://golang.org/x/net) | v0.62.0 | Go | BSD-3-Clause |
+| [go.opentelemetry.io/proto/slim/otlp](https://go.opentelemetry.io/proto/slim/otlp) | v1.11.1 | Go | Apache-2.0 |
+| [golang.org/x/crypto](https://golang.org/x/crypto) | v0.60.0 | Go | BSD-3-Clause |
+| [golang.org/x/net](https://golang.org/x/net) | v0.63.0 | Go | BSD-3-Clause |
 | [golang.org/x/oauth2](https://golang.org/x/oauth2) | v0.38.0 | Go | BSD-3-Clause |
 | [golang.org/x/sync](https://golang.org/x/sync) | v0.25.0 | Go | BSD-3-Clause |
 | [golang.org/x/sys](https://golang.org/x/sys) | v0.50.0 | Go | BSD-3-Clause |
 | [golang.org/x/text](https://golang.org/x/text) | v0.44.0 | Go | BSD-3-Clause |
 | [golang.org/x/time](https://golang.org/x/time) | v0.16.0 | Go | BSD-3-Clause |
-| [google.golang.org/genproto/googleapis/api](https://google.golang.org/genproto/googleapis/api) | v0.0.0-20260928230214-8a89bd6388cc | Go | Apache-2.0 |
-| [google.golang.org/genproto/googleapis/rpc](https://google.golang.org/genproto/googleapis/rpc) | v0.0.0-20260928230214-8a89bd6388cc | Go | Apache-2.0 |
-| [google.golang.org/grpc](https://google.golang.org/grpc) | v1.83.2 | Go | Apache-2.0 |
+| [google.golang.org/genproto/googleapis/api](https://google.golang.org/genproto/googleapis/api) | v0.0.0-20261202194610-22e8acf14972 | Go | Apache-2.0 |
+| [google.golang.org/genproto/googleapis/rpc](https://google.golang.org/genproto/googleapis/rpc) | v0.0.0-20261202194610-22e8acf14972 | Go | Apache-2.0 |
+| [google.golang.org/grpc](https://google.golang.org/grpc) | v1.85.0 | Go | Apache-2.0 |
 | [google.golang.org/protobuf](https://google.golang.org/protobuf) | v1.36.12 | Go | BSD-3-Clause |
 | [modernc.org/libc](https://modernc.org/libc) | v1.80.1 | Go | BSD-3-Clause |
 | [modernc.org/mathutil](https://modernc.org/mathutil) | v1.7.1 | Go | BSD-3-Clause |
 | [modernc.org/memory](https://modernc.org/memory) | v1.12.1 | Go | BSD-3-Clause |
-| [modernc.org/sqlite](https://modernc.org/sqlite) | v1.63.0 | Go | Apache-2.0 |
+| [modernc.org/sqlite](https://modernc.org/sqlite) | v1.64.0 | Go | Apache-2.0 |
 | [@babel/runtime](https://babel.dev/docs/en/next/babel-runtime) | 7.29.10 | npm | MIT |
 | [@dnd-kit/accessibility](https://github.com/clauderic/dnd-kit#readme) | 3.1.1 | npm | MIT |
 | [@dnd-kit/core](https://github.com/clauderic/dnd-kit#readme) | 6.3.1 | npm | MIT |
@@ -99,8 +100,8 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [@standard-schema/utils](https://github.com/standard-schema/standard-schema#readme) | 0.3.0 | npm | MIT |
 | [@tanstack/query-core](https://tanstack.com/query) | 5.108.4 | npm | MIT |
 | [@tanstack/react-query](https://tanstack.com/query) | 5.108.4 | npm | MIT |
-| [@tanstack/react-virtual](https://tanstack.com/virtual) | 3.14.28 | npm | MIT |
-| [@tanstack/virtual-core](https://tanstack.com/virtual) | 3.19.13 | npm | MIT |
+| [@tanstack/react-virtual](https://tanstack.com/virtual) | 3.14.32 | npm | MIT |
+| [@tanstack/virtual-core](https://tanstack.com/virtual) | 3.19.17 | npm | MIT |
 | [@types/d3-array](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-array) | 3.2.2 | npm | MIT |
 | [@types/d3-color](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-color) | 3.1.3 | npm | MIT |
 | [@types/d3-ease](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-ease) | 3.0.2 | npm | MIT |
@@ -179,10 +180,10 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [html-parse-stringify](https://github.com/i18next/html-parse-stringify) | 4.0.1 | npm | MIT |
 | [html-url-attributes](https://github.com/rehypejs/rehype-minify/tree/main#readme) | 3.0.1 | npm | MIT |
 | [html-void-elements](https://github.com/wooorm/html-void-elements#readme) | 3.0.0 | npm | MIT |
-| [i18next](https://www.i18next.com) | 27.2.10 | npm | MIT |
+| [i18next](https://www.i18next.com) | 27.2.11 | npm | MIT |
 | [i18next-browser-languagedetector](https://github.com/i18next/i18next-browser-languageDetector) | 8.3.1 | npm | MIT |
 | [immer](https://github.com/immerjs/immer#readme) | 11.1.15 | npm | MIT |
-| [immer](https://github.com/immerjs/immer#readme) | 11.2.13 | npm | MIT |
+| [immer](https://github.com/immerjs/immer#readme) | 11.2.14 | npm | MIT |
 | [inline-style-parser](https://github.com/remarkablemark/inline-style-parser#readme) | 0.2.7 | npm | MIT |
 | [internmap](https://github.com/mbostock/internmap/) | 2.0.3 | npm | ISC |
 | [is-alphabetical](https://github.com/wooorm/is-alphabetical#readme) | 2.0.1 | npm | MIT |
@@ -253,7 +254,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [property-information](https://github.com/wooorm/property-information#readme) | 7.2.0 | npm | MIT |
 | [qrcode](http://github.com/soldair/node-qrcode) | 1.5.4 | npm | MIT |
 | [react](https://react.dev/) | 19.3.1 | npm | MIT |
-| [react-colorful](https://react-colorful.com) | 5.8.2 | npm | MIT |
+| [react-colorful](https://react-colorful.com) | 5.9.0 | npm | MIT |
 | [react-dom](https://react.dev/) | 19.3.1 | npm | MIT |
 | [react-i18next](https://github.com/i18next/react-i18next) | 18.0.3 | npm | MIT |
 | [react-is](https://react.dev/) | 19.2.6 | npm | MIT |
@@ -261,7 +262,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [react-markdown](https://github.com/remarkjs/react-markdown#readme) | 10.1.0 | npm | MIT |
 | [react-redux](https://github.com/reduxjs/react-redux) | 9.3.0 | npm | MIT |
 | [react-router](https://github.com/remix-run/react-router#readme) | 8.5.3 | npm | MIT |
-| [recharts](https://github.com/recharts/recharts) | 3.11.2 | npm | MIT |
+| [recharts](https://github.com/recharts/recharts) | 3.11.3 | npm | MIT |
 | [redux](http://redux.js.org) | 5.0.1 | npm | MIT |
 | [redux-thunk](https://github.com/reduxjs/redux-thunk) | 3.1.0 | npm | MIT |
 | [regex](https://github.com/slevithan/regex#readme) | 6.1.0 | npm | MIT |
@@ -490,7 +491,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 copyright notice that is included in or attached to the work
 
-Applies to: `go.opentelemetry.io/contrib/bridges/otelslog@v0.21.0`, `go.opentelemetry.io/otel@v1.47.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@v0.23.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@v0.23.0`, `go.opentelemetry.io/otel/log@v1.47.0`, `go.opentelemetry.io/otel/metric@v1.47.0`, `go.opentelemetry.io/otel/sdk@v1.47.0`, `go.opentelemetry.io/otel/sdk/log@v1.47.0`, `go.opentelemetry.io/otel/trace@v1.47.0`
+Applies to: `go.opentelemetry.io/contrib/bridges/otelslog@v0.21.0`, `go.opentelemetry.io/otel@v1.48.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@v0.24.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@v0.24.0`, `go.opentelemetry.io/otel/log@v1.48.0`, `go.opentelemetry.io/otel/metric@v1.48.0`, `go.opentelemetry.io/otel/sdk@v1.48.0`, `go.opentelemetry.io/otel/sdk/log@v1.48.0`, `go.opentelemetry.io/otel/trace@v1.48.0`
 
 ```
 Apache License
@@ -726,42 +727,11 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### MIT
-
-Copyright (c) 2021 Pine Wu
-
-Applies to: `@shikijs/core@4.6.0`, `@shikijs/engine-javascript@4.6.0`, `@shikijs/engine-oniguruma@4.6.0`, `@shikijs/langs@4.6.0`, `@shikijs/primitive@4.6.0`, `@shikijs/themes@4.6.0`, `@shikijs/types@4.6.0`, `shiki@4.6.0`
-
-```
-MIT License
-
-Copyright (c) 2021 Pine Wu
-Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ### Apache-2.0
 
 copyright notice that is included in or attached to the work
 
-Applies to: `github.com/go-jose/go-jose/v4@v4.1.9`, `github.com/go-logr/stdr@v1.2.2`, `github.com/google/go-tpm@v0.9.8`, `go.opentelemetry.io/auto/sdk@v1.2.1`, `go.opentelemetry.io/proto/otlp@v1.11.0`, `google.golang.org/genproto/googleapis/api@v0.0.0-20260928230214-8a89bd6388cc`, `google.golang.org/genproto/googleapis/rpc@v0.0.0-20260928230214-8a89bd6388cc`
+Applies to: `github.com/go-jose/go-jose/v4@v4.1.9`, `github.com/go-logr/stdr@v1.2.2`, `github.com/google/go-tpm@v0.9.8`, `go.opentelemetry.io/auto/sdk@v1.2.2`, `go.opentelemetry.io/proto/otlp@v1.11.0`, `go.opentelemetry.io/proto/slim/otlp@v1.11.1`, `google.golang.org/genproto/googleapis/api@v0.0.0-20261202194610-22e8acf14972`, `google.golang.org/genproto/googleapis/rpc@v0.0.0-20261202194610-22e8acf14972`
 
 ```
 Apache License
@@ -967,11 +937,42 @@ Apache License
    limitations under the License.
 ```
 
+### MIT
+
+Copyright (c) 2021 Pine Wu
+
+Applies to: `@shikijs/core@4.6.0`, `@shikijs/engine-javascript@4.6.0`, `@shikijs/engine-oniguruma@4.6.0`, `@shikijs/langs@4.6.0`, `@shikijs/primitive@4.6.0`, `@shikijs/themes@4.6.0`, `@shikijs/types@4.6.0`, `shiki@4.6.0`
+
+```
+MIT License
+
+Copyright (c) 2021 Pine Wu
+Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### BSD-3-Clause
 
 Copyright 2009 The Go Authors.
 
-Applies to: `golang.org/x/crypto@v0.59.0`, `golang.org/x/net@v0.62.0`, `golang.org/x/oauth2@v0.38.0`, `golang.org/x/sync@v0.25.0`, `golang.org/x/sys@v0.50.0`, `golang.org/x/text@v0.44.0`, `golang.org/x/time@v0.16.0`
+Applies to: `golang.org/x/crypto@v0.60.0`, `golang.org/x/net@v0.63.0`, `golang.org/x/oauth2@v0.38.0`, `golang.org/x/sync@v0.25.0`, `golang.org/x/sys@v0.50.0`, `golang.org/x/text@v0.44.0`, `golang.org/x/time@v0.16.0`
 
 ```
 Copyright 2009 The Go Authors.
@@ -1067,7 +1068,7 @@ SOFTWARE.
 
 Copyright (c) 2021-present Tanner Linsley
 
-Applies to: `@tanstack/query-core@5.108.4`, `@tanstack/react-query@5.108.4`, `@tanstack/react-virtual@3.14.28`, `@tanstack/virtual-core@3.19.13`
+Applies to: `@tanstack/query-core@5.108.4`, `@tanstack/react-query@5.108.4`, `@tanstack/react-virtual@3.14.32`, `@tanstack/virtual-core@3.19.17`
 
 ```
 MIT License
@@ -1243,7 +1244,7 @@ SOFTWARE.
 
 Copyright (c) 2017 Michel Weststrate
 
-Applies to: `immer@11.1.15`, `immer@11.2.13`
+Applies to: `immer@11.1.15`, `immer@11.2.14`
 
 ```
 MIT License
@@ -1483,7 +1484,7 @@ SOFTWARE.
 
 Copyright (c) 2014 Cenk Altı
 
-Applies to: `github.com/cenkalti/backoff/v5@v5.0.3`
+Applies to: `github.com/cenkalti/backoff/v7@v7.0.3`
 
 ```
 The MIT License (MIT)
@@ -1543,7 +1544,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 copyright notice that is included in or attached to the work
 
-Applies to: `github.com/coreos/go-oidc/v3@v3.21.0`
+Applies to: `github.com/coreos/go-oidc/v3@v3.22.0`
 
 ```
 Apache License
@@ -2208,7 +2209,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright (c) 2015, Gengo, Inc.
 
-Applies to: `github.com/grpc-ecosystem/grpc-gateway/v2@v2.30.0`
+Applies to: `github.com/grpc-ecosystem/grpc-gateway/v2@v2.34.0`
 
 ```
 Copyright (c) 2015, Gengo, Inc.
@@ -3643,7 +3644,7 @@ SOFTWARE.
 
 copyright notice that is included in or attached to the work
 
-Applies to: `google.golang.org/grpc@v1.83.2`
+Applies to: `google.golang.org/grpc@v1.85.0`
 
 ```
 Apache License
@@ -4382,7 +4383,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
 
-Applies to: `modernc.org/sqlite@v1.63.0`
+Applies to: `modernc.org/sqlite@v1.64.0`
 
 ```
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
@@ -7433,7 +7434,7 @@ THE SOFTWARE.
 
 Copyright (c) 2011-present i18next
 
-Applies to: `i18next@27.2.10`
+Applies to: `i18next@27.2.11`
 
 ```
 The MIT License (MIT)
@@ -7759,7 +7760,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Copyright (c) 2020-present Vlad Shilov <omgovich@ya.ru>
 
-Applies to: `react-colorful@5.8.2`
+Applies to: `react-colorful@5.9.0`
 
 ```
 MIT License
@@ -7851,7 +7852,7 @@ SOFTWARE.
 
 Copyright (c) 2015-present recharts
 
-Applies to: `recharts@3.11.2`
+Applies to: `recharts@3.11.3`
 
 ```
 The MIT License (MIT)
