@@ -555,15 +555,25 @@ func passthroughPromptTextBytes(body []byte, endpointType string) int {
 	case endpointTypeDecisions:
 		// A decisions request's text is the state it asks about and the
 		// questions asked of it, sized as written: both are objects of text.
-		// Images and videos travel under "assets" and are not counted.
-		var req struct {
+		// A batch carries the same pair once per named entry under "states"
+		// and has no top-level pair. Images and videos, inline under "images"
+		// and "videos" or by reference under "assets", are not counted.
+		type decisionText struct {
 			State     json.RawMessage `json:"state"`
 			Questions json.RawMessage `json:"questions"`
+		}
+		var req struct {
+			decisionText
+			States map[string]decisionText `json:"states"`
 		}
 		if json.Unmarshal(body, &req) != nil {
 			return 0
 		}
-		return len(req.State) + len(req.Questions)
+		n := len(req.State) + len(req.Questions)
+		for _, entry := range req.States {
+			n += len(entry.State) + len(entry.Questions)
+		}
+		return n
 	case endpointTypeImage, endpointTypeTTS:
 		// Image generation prompts and text-to-speech input are both a single
 		// text field; TTS uses "input", images use "prompt".

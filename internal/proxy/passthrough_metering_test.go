@@ -69,6 +69,12 @@ func TestPassthroughPromptTextBytes_SizesRealBodies(t *testing.T) {
 			want:         12,
 		},
 		{
+			name:         "decisions batch sizes every entry's state and questions",
+			endpointType: endpointTypeDecisions,
+			body:         `{"model":"vela3-lite","states":{"a":{"state":"abc","questions":{"q":1}},"b":{"state":"de","questions":{"q":2},"images":["AAAAAAAA"]}},"assets":{"img":"AAAAAAAAAAAAAAAA"}}`,
+			want:         23,
+		},
+		{
 			name:         "unparseable decisions body sizes as zero",
 			endpointType: endpointTypeDecisions,
 			body:         `not json`,
