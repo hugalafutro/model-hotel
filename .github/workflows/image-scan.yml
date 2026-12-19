@@ -643,6 +643,13 @@ jobs:
   # day for a fixable CRITICAL/HIGH on master, which every PR's image gate is
   # already failing on.
   #
+  # The dispatch is a request, not a guarantee. It joins ci.yml's master
+  # concurrency group, where a newer pending run replaces it, and publish-dev
+  # stands down when master has moved past the commit it was started on. If the
+  # push that displaced it changes nothing in the image, :dev is left as it was.
+  # Nothing here waits to find out: the next scan sees the same finding and
+  # dispatches again, so the cost of losing that race is one day.
+  #
   # Skipped on the release trigger for the same reason refresh is: this
   # workflow's subject there is the image that was just published.
   refresh-dev:
@@ -667,8 +674,8 @@ jobs:
           {
             echo "### :dev image"
             echo
-            echo "Fixable CRITICAL/HIGH findings on \`:dev\`. Dispatched CI on master to rebuild and republish it."
-            echo "Once that run is green, redeploy whatever tracks \`:dev\`."
+            echo "Fixable CRITICAL/HIGH findings on \`:dev\`. Dispatched CI on master, whose publish-dev job rebuilds and republishes it."
+            echo "Once that run has pushed \`:dev\`, redeploy whatever tracks it. If a newer master run displaces it, the next scan dispatches again."
           } >>"$GITHUB_STEP_SUMMARY"
 
   # One issue, reused, that says what it wants from you. This scan's only output

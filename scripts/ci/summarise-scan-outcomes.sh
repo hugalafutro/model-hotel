@@ -14,11 +14,13 @@
 # cancelled, or empty when the step never ran.
 #
 # A name ending in `?` is advisory: it is printed and reported, but it cannot
-# fail the run. Two kinds of step need that. The fixable-at-any-severity checks
+# fail the run. Three kinds of step need that. The fixable-at-any-severity checks
 # "fail" whenever a backlog exists, which is a finding for the report to act on
-# rather than a broken run. And the third-party images we scan for information
+# rather than a broken run. The third-party images we scan for information
 # are not ours to fix, so a registry blip on one must not turn red a run that
-# says nothing about our own images. Advisory steps still get an empty-outcome
+# says nothing about our own images. And the :dev checks are ours, but a finding
+# there is handed to the refresh-dev job, whose dispatched CI run is where a
+# rebuild that cannot clear it fails. Advisory steps still get an empty-outcome
 # check, so a renamed step id cannot retire one silently.
 set -euo pipefail
 
