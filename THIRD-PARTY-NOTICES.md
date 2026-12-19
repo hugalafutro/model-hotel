@@ -50,7 +50,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [github.com/tinylib/msgp](https://github.com/tinylib/msgp) | v1.6.4 | Go | MIT |
 | [github.com/x448/float16](https://github.com/x448/float16) | v0.8.4 | Go | MIT |
 | [go.opentelemetry.io/auto/sdk](https://go.opentelemetry.io/auto/sdk) | v1.2.2 | Go | Apache-2.0 |
-| [go.opentelemetry.io/contrib/bridges/otelslog](https://go.opentelemetry.io/contrib/bridges/otelslog) | v0.21.0 | Go | Apache-2.0 |
+| [go.opentelemetry.io/contrib/bridges/otelslog](https://go.opentelemetry.io/contrib/bridges/otelslog) | v0.21.1 | Go | Apache-2.0 |
 | [go.opentelemetry.io/otel](https://go.opentelemetry.io/otel) | v1.48.0 | Go | Apache-2.0 |
 | [go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc](https://go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc) | v0.24.0 | Go | Apache-2.0 |
 | [go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp](https://go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp) | v0.24.0 | Go | Apache-2.0 |
@@ -81,27 +81,27 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [@dnd-kit/core](https://github.com/clauderic/dnd-kit#readme) | 6.3.1 | npm | MIT |
 | [@dnd-kit/sortable](https://github.com/clauderic/dnd-kit#readme) | 10.0.0 | npm | MIT |
 | [@dnd-kit/utilities](https://github.com/clauderic/dnd-kit#readme) | 3.2.2 | npm | MIT |
-| [@fontsource-variable/jetbrains-mono](https://fontsource.org/fonts/jetbrains-mono) | 5.3.0 | npm | OFL-1.1 |
-| [@fontsource-variable/onest](https://fontsource.org/fonts/onest) | 5.3.1 | npm | OFL-1.1 |
-| [@fontsource-variable/schibsted-grotesk](https://fontsource.org/fonts/schibsted-grotesk) | 5.3.0 | npm | OFL-1.1 |
+| [@fontsource-variable/jetbrains-mono](https://fontsource.org/fonts/jetbrains-mono) | 5.3.1 | npm | OFL-1.1 |
+| [@fontsource-variable/onest](https://fontsource.org/fonts/onest) | 5.3.2 | npm | OFL-1.1 |
+| [@fontsource-variable/schibsted-grotesk](https://fontsource.org/fonts/schibsted-grotesk) | 5.3.1 | npm | OFL-1.1 |
 | [@phosphor-icons/react](https://phosphoricons.com) | 2.1.10 | npm | MIT |
 | [@reduxjs/toolkit](https://redux-toolkit.js.org) | 2.12.0 | npm | MIT |
 | [@remix-run/route-pattern](https://github.com/remix-run/remix/tree/main/packages/route-pattern#readme) | 0.22.1 | npm | MIT |
-| [@shikijs/core](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
-| [@shikijs/engine-javascript](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
-| [@shikijs/engine-oniguruma](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
-| [@shikijs/langs](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
-| [@shikijs/primitive](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
-| [@shikijs/themes](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
-| [@shikijs/types](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
+| [@shikijs/core](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
+| [@shikijs/engine-javascript](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
+| [@shikijs/engine-oniguruma](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
+| [@shikijs/langs](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
+| [@shikijs/primitive](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
+| [@shikijs/themes](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
+| [@shikijs/types](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
 | [@shikijs/vscode-textmate](https://github.com/shikijs/vscode-textmate#readme) | 10.1.0 | npm | MIT |
-| [@simplewebauthn/browser](https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/browser#readme) | 14.0.0 | npm | MIT |
+| [@simplewebauthn/browser](https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/browser#readme) | 14.2.0 | npm | MIT |
 | [@standard-schema/spec](https://standardschema.dev) | 1.1.0 | npm | MIT |
 | [@standard-schema/utils](https://github.com/standard-schema/standard-schema#readme) | 0.3.0 | npm | MIT |
-| [@tanstack/query-core](https://tanstack.com/query) | 5.108.4 | npm | MIT |
-| [@tanstack/react-query](https://tanstack.com/query) | 5.108.4 | npm | MIT |
-| [@tanstack/react-virtual](https://tanstack.com/virtual) | 3.14.32 | npm | MIT |
-| [@tanstack/virtual-core](https://tanstack.com/virtual) | 3.19.17 | npm | MIT |
+| [@tanstack/query-core](https://tanstack.com/query) | 5.108.7 | npm | MIT |
+| [@tanstack/react-query](https://tanstack.com/query) | 5.108.7 | npm | MIT |
+| [@tanstack/react-virtual](https://tanstack.com/virtual) | 3.14.34 | npm | MIT |
+| [@tanstack/virtual-core](https://tanstack.com/virtual) | 3.20.0 | npm | MIT |
 | [@types/d3-array](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-array) | 3.2.2 | npm | MIT |
 | [@types/d3-color](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-color) | 3.1.3 | npm | MIT |
 | [@types/d3-ease](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-ease) | 3.0.2 | npm | MIT |
@@ -180,7 +180,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [html-parse-stringify](https://github.com/i18next/html-parse-stringify) | 4.0.1 | npm | MIT |
 | [html-url-attributes](https://github.com/rehypejs/rehype-minify/tree/main#readme) | 3.0.1 | npm | MIT |
 | [html-void-elements](https://github.com/wooorm/html-void-elements#readme) | 3.0.0 | npm | MIT |
-| [i18next](https://www.i18next.com) | 27.2.11 | npm | MIT |
+| [i18next](https://www.i18next.com) | 27.2.12 | npm | MIT |
 | [i18next-browser-languagedetector](https://github.com/i18next/i18next-browser-languageDetector) | 8.3.1 | npm | MIT |
 | [immer](https://github.com/immerjs/immer#readme) | 11.1.15 | npm | MIT |
 | [immer](https://github.com/immerjs/immer#readme) | 11.2.14 | npm | MIT |
@@ -261,7 +261,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [react-is](https://react.dev/) | 19.2.7 | npm | MIT |
 | [react-markdown](https://github.com/remarkjs/react-markdown#readme) | 10.1.0 | npm | MIT |
 | [react-redux](https://github.com/reduxjs/react-redux) | 9.3.0 | npm | MIT |
-| [react-router](https://github.com/remix-run/react-router#readme) | 8.5.3 | npm | MIT |
+| [react-router](https://github.com/remix-run/react-router#readme) | 8.5.4 | npm | MIT |
 | [recharts](https://github.com/recharts/recharts) | 3.11.3 | npm | MIT |
 | [redux](http://redux.js.org) | 5.0.1 | npm | MIT |
 | [redux-thunk](https://github.com/reduxjs/redux-thunk) | 3.1.0 | npm | MIT |
@@ -279,7 +279,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [reselect](https://github.com/reduxjs/reselect#readme) | 5.2.0 | npm | MIT |
 | [scheduler](https://react.dev/) | 0.28.0 | npm | MIT |
 | [set-blocking](https://github.com/yargs/set-blocking#readme) | 2.0.0 | npm | ISC |
-| [shiki](https://github.com/shikijs/shiki#readme) | 4.6.0 | npm | MIT |
+| [shiki](https://github.com/shikijs/shiki#readme) | 4.6.1 | npm | MIT |
 | [space-separated-tokens](https://github.com/wooorm/space-separated-tokens#readme) | 2.0.2 | npm | MIT |
 | [string-width](https://github.com/sindresorhus/string-width#readme) | 4.2.3 | npm | MIT |
 | [stringify-entities](https://github.com/wooorm/stringify-entities#readme) | 4.0.4 | npm | MIT |
@@ -491,7 +491,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 copyright notice that is included in or attached to the work
 
-Applies to: `go.opentelemetry.io/contrib/bridges/otelslog@v0.21.0`, `go.opentelemetry.io/otel@v1.48.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@v0.24.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@v0.24.0`, `go.opentelemetry.io/otel/log@v1.48.0`, `go.opentelemetry.io/otel/metric@v1.48.0`, `go.opentelemetry.io/otel/sdk@v1.48.0`, `go.opentelemetry.io/otel/sdk/log@v1.48.0`, `go.opentelemetry.io/otel/trace@v1.48.0`
+Applies to: `go.opentelemetry.io/contrib/bridges/otelslog@v0.21.1`, `go.opentelemetry.io/otel@v1.48.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc@v0.24.0`, `go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp@v0.24.0`, `go.opentelemetry.io/otel/log@v1.48.0`, `go.opentelemetry.io/otel/metric@v1.48.0`, `go.opentelemetry.io/otel/sdk@v1.48.0`, `go.opentelemetry.io/otel/sdk/log@v1.48.0`, `go.opentelemetry.io/otel/trace@v1.48.0`
 
 ```
 Apache License
@@ -941,7 +941,7 @@ Apache License
 
 Copyright (c) 2021 Pine Wu
 
-Applies to: `@shikijs/core@4.6.0`, `@shikijs/engine-javascript@4.6.0`, `@shikijs/engine-oniguruma@4.6.0`, `@shikijs/langs@4.6.0`, `@shikijs/primitive@4.6.0`, `@shikijs/themes@4.6.0`, `@shikijs/types@4.6.0`, `shiki@4.6.0`
+Applies to: `@shikijs/core@4.6.1`, `@shikijs/engine-javascript@4.6.1`, `@shikijs/engine-oniguruma@4.6.1`, `@shikijs/langs@4.6.1`, `@shikijs/primitive@4.6.1`, `@shikijs/themes@4.6.1`, `@shikijs/types@4.6.1`, `shiki@4.6.1`
 
 ```
 MIT License
@@ -1068,7 +1068,7 @@ SOFTWARE.
 
 Copyright (c) 2021-present Tanner Linsley
 
-Applies to: `@tanstack/query-core@5.108.4`, `@tanstack/react-query@5.108.4`, `@tanstack/react-virtual@3.14.32`, `@tanstack/virtual-core@3.19.17`
+Applies to: `@tanstack/query-core@5.108.7`, `@tanstack/react-query@5.108.7`, `@tanstack/react-virtual@3.14.34`, `@tanstack/virtual-core@3.20.0`
 
 ```
 MIT License
@@ -6118,7 +6118,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
-Applies to: `@fontsource-variable/jetbrains-mono@5.3.0`
+Applies to: `@fontsource-variable/jetbrains-mono@5.3.1`
 
 ```
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
@@ -6220,7 +6220,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest)
 
-Applies to: `@fontsource-variable/onest@5.3.1`
+Applies to: `@fontsource-variable/onest@5.3.2`
 
 ```
 Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest)
@@ -6322,7 +6322,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk) SchibstedGrotesk-Italic[wght].ttf: Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
 
-Applies to: `@fontsource-variable/schibsted-grotesk@5.3.0`
+Applies to: `@fontsource-variable/schibsted-grotesk@5.3.1`
 
 ```
 Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk) SchibstedGrotesk-Italic[wght].ttf: Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
@@ -6544,7 +6544,7 @@ SOFTWARE.
 
 Copyright (c) 2020 Matthew Miller
 
-Applies to: `@simplewebauthn/browser@14.0.0`
+Applies to: `@simplewebauthn/browser@14.2.0`
 
 ```
 MIT License
@@ -7434,7 +7434,7 @@ THE SOFTWARE.
 
 Copyright (c) 2011-present i18next
 
-Applies to: `i18next@27.2.11`
+Applies to: `i18next@27.2.12`
 
 ```
 The MIT License (MIT)
@@ -7820,7 +7820,7 @@ SOFTWARE.
 
 Copyright (c) React Training LLC 2015-2019
 
-Applies to: `react-router@8.5.3`
+Applies to: `react-router@8.5.4`
 
 ```
 MIT License
