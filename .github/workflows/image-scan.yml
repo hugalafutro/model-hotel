@@ -17,10 +17,15 @@
 #
 # The scan pulls from GHCR: every publish path (release, :dev, and the refresh
 # job below) pushes the same digest to GHCR and Docker Hub, so scanning one
-# registry covers both, and GHCR is the one our own stacks pull from. It scans
-# :latest specifically, which is why a release is the only publish wired to the
-# workflow_run trigger: ci.yml publishes :dev, and :dev does not move :latest,
-# so a plain merge still has nothing here to react to.
+# registry covers both, and GHCR is the one our own stacks pull from. The
+# reported scan is of :latest, which is why a release is the only publish wired
+# to the workflow_run trigger: ci.yml publishes :dev, and :dev does not move
+# :latest, so a plain merge still has nothing here to react to.
+#
+# :dev gets a narrower look: a fixable CRITICAL/HIGH check and nothing else. It
+# is the tag our own fleet runs, and it ages exactly like :latest does between
+# image-affecting merges. A finding there dispatches ci.yml, whose publish-dev
+# job owns the :dev build, scan and push (see the refresh-dev job below).
 #
 # Findings come in two tiers. Fixable CRITICAL/HIGH decides red or green, as it
 # always has. Below that sits everything else fixable, which for a long time was
@@ -65,9 +70,9 @@ on:
   # waiting up to a day for the cron. This covers the other half of the same gap:
   # the cron catches the world changing under a static image, this catches the
   # image changing. Only "Publish Docker Image" is listed because it is the only
-  # workflow that moves :latest — ci.yml publishes :dev, which this never scans,
-  # and the refresh job below republishes :latest directly rather than through the
-  # publish workflow, so neither can loop back into here.
+  # workflow that moves :latest — ci.yml publishes :dev, which does not move
+  # :latest, and the refresh job below republishes :latest directly rather than
+  # through the publish workflow, so neither can loop back into here.
   workflow_run:
     workflows: ['Publish Docker Image']
     types: [completed]
@@ -83,6 +88,8 @@ permissions:
 env:
   APP_IMAGE: ghcr.io/${{ github.repository }}:latest
   FRONTDESK_IMAGE: ghcr.io/${{ github.repository }}-frontdesk:latest
+  DEV_IMAGE: ghcr.io/${{ github.repository }}:dev
+  DEV_FRONTDESK_IMAGE: ghcr.io/${{ github.repository }}-frontdesk:dev
 
 jobs:
   scan:
@@ -101,6 +108,8 @@ jobs:
       app_sarif: ${{ steps.upload_app.outputs.sarif-id }}
       frontdesk_sarif: ${{ steps.upload_frontdesk.outputs.sarif-id }}
       postgres_line: ${{ steps.postgres_summary.outputs.line }}
+      dev_gate: ${{ steps.gate_dev.outcome }}
+      dev_frontdesk_gate: ${{ steps.gate_dev_frontdesk.outcome }}
       # Defined once here and read by both the refresh job's `if` and its matrix,
       # which have to agree: the job gate can let the job start for one image
       # while a matrix leg still decides to rebuild the other. Every trigger that
@@ -318,6 +327,53 @@ jobs:
           exit-code: 1
           timeout: 15m
 
+      # :dev is what our own fleet runs, and nothing rebuilds it between
+      # image-affecting merges: a version-only release commit skips the publish,
+      # so :dev can sit on an old Alpine patch level for as long as master is
+      # quiet. Only the CRITICAL/HIGH tier is checked. The below-gate tier is
+      # left to the next image-affecting merge, which rebuilds the runtime stage
+      # uncached anyway. No SARIF upload either: the Security tab tracks the
+      # released image, and a second copy of every alert would double the triage.
+      #
+      # These outcomes are advisory in the summary below. A finding here does not
+      # turn this run red; it triggers the refresh-dev job, and that CI run is
+      # where a rebuild that cannot clear the finding shows up as a failure.
+      - name: Pull the :dev image (with retries)
+        id: pull_dev
+        continue-on-error: true
+        run: scripts/ci/pull-image-with-retries.sh "$DEV_IMAGE"
+
+      - name: Scan the :dev image for fixable HIGH/CRITICAL vulnerabilities
+        id: gate_dev
+        if: steps.pull_dev.outcome == 'success'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.DEV_IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: 1
+          timeout: 15m
+
+      - name: Pull the :dev Front Desk image (with retries)
+        id: pull_dev_frontdesk
+        continue-on-error: true
+        run: scripts/ci/pull-image-with-retries.sh "$DEV_FRONTDESK_IMAGE"
+
+      - name: Scan the :dev Front Desk image for fixable HIGH/CRITICAL vulnerabilities
+        id: gate_dev_frontdesk
+        if: steps.pull_dev_frontdesk.outcome == 'success'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.DEV_FRONTDESK_IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: 1
+          timeout: 15m
+
       # Single place that decides red or green. Every step above is
       # continue-on-error so none of them can abort the others, which means the
       # job's own status would be green no matter what happened; this step is
@@ -340,6 +396,10 @@ jobs:
             pull_postgres?=${{ steps.pull_postgres.outcome }}
             scan_postgres?=${{ steps.scan_postgres.outcome }}
             postgres_summary?=${{ steps.postgres_summary.outcome }}
+            pull_dev?=${{ steps.pull_dev.outcome }}
+            gate_dev?=${{ steps.gate_dev.outcome }}
+            pull_dev_frontdesk?=${{ steps.pull_dev_frontdesk.outcome }}
+            gate_dev_frontdesk?=${{ steps.gate_dev_frontdesk.outcome }}
         run: |
           # shellcheck disable=SC2086 # deliberate split: one argument per outcome
           scripts/ci/summarise-scan-outcomes.sh $OUTCOMES
@@ -565,6 +625,51 @@ jobs:
         with:
           name: refresh-status-${{ matrix.image }}
           path: refresh-status/
+
+  # The :dev counterpart of the refresh job, and much smaller because the build
+  # already has an owner. ci.yml's publish-dev job builds master HEAD with an
+  # uncached runtime stage, scans the candidate, pushes it to both registries and
+  # moves the dev-published marker, and on workflow_dispatch it does all of that
+  # unconditionally. Dispatching it is the whole fix; repeating its steps here
+  # would be a second :dev publisher to keep in step with the first.
+  #
+  # One dispatch covers both images, since publish-dev always publishes them as
+  # a pair. workflow_dispatch is one of the two events GITHUB_TOKEN is allowed to
+  # raise, so no extra credential is needed, only actions: write.
+  #
+  # A finding the rebuild cannot clear (a go.mod CVE on master) fails the
+  # dispatched run's own scan and leaves :dev where it was, so this dispatches
+  # again on the next scan until master carries the fix. That is a red CI run a
+  # day for a fixable CRITICAL/HIGH on master, which every PR's image gate is
+  # already failing on.
+  #
+  # Skipped on the release trigger for the same reason refresh is: this
+  # workflow's subject there is the image that was just published.
+  refresh-dev:
+    name: Republish :dev from master
+    needs: scan
+    if: >-
+      always() && github.event_name != 'workflow_run'
+      && (needs.scan.outputs.dev_gate == 'failure'
+      || needs.scan.outputs.dev_frontdesk_gate == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      # actions write: dispatching ci.yml.
+      actions: write
+    steps:
+      - name: Dispatch CI on master to rebuild and republish :dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run ci.yml --repo "$REPO" --ref master
+          {
+            echo "### :dev image"
+            echo
+            echo "Fixable CRITICAL/HIGH findings on \`:dev\`. Dispatched CI on master to rebuild and republish it."
+            echo "Once that run is green, redeploy whatever tracks \`:dev\`."
+          } >>"$GITHUB_STEP_SUMMARY"
 
   # One issue, reused, that says what it wants from you. This scan's only output
   # used to be a failure email, and an email that says "network error" on the one
