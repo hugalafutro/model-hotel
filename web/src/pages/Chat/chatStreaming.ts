@@ -15,11 +15,7 @@ import { streamRequestError } from "../../utils/streamError";
 import { extractThinking, sanitizeDelta } from "../../utils/thinking";
 
 export type ConversationState =
-	| "idle"
-	| "running"
-	| "paused"
-	| "completed"
-	| "error";
+	"idle" | "running" | "paused" | "completed" | "error";
 
 /**
  * Build the messages array for the API. When a message has attachments

@@ -9,12 +9,7 @@ import { ntfyAppriseURL } from "../ntfy";
 export const APPRISE_SERVICES_URL = "https://AppriseIt.com/services/";
 
 export type DestinationKind =
-	| "ntfy"
-	| "bellhop"
-	| "telegram"
-	| "discord"
-	| "email"
-	| "other";
+	"ntfy" | "bellhop" | "telegram" | "discord" | "email" | "other";
 
 /** Per-kind field values, keyed by `FIELDS[kind][i].key`. */
 export interface DestinationFields {

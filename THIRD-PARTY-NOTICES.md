@@ -61,7 +61,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [go.opentelemetry.io/otel/trace](https://go.opentelemetry.io/otel/trace) | v1.48.0 | Go | Apache-2.0 |
 | [go.opentelemetry.io/proto/otlp](https://go.opentelemetry.io/proto/otlp) | v1.11.0 | Go | Apache-2.0 |
 | [go.opentelemetry.io/proto/slim/otlp](https://go.opentelemetry.io/proto/slim/otlp) | v1.11.1 | Go | Apache-2.0 |
-| [golang.org/x/crypto](https://golang.org/x/crypto) | v0.61.0 | Go | BSD-3-Clause |
+| [golang.org/x/crypto](https://golang.org/x/crypto) | v0.62.0 | Go | BSD-3-Clause |
 | [golang.org/x/net](https://golang.org/x/net) | v0.65.0 | Go | BSD-3-Clause |
 | [golang.org/x/oauth2](https://golang.org/x/oauth2) | v0.38.0 | Go | BSD-3-Clause |
 | [golang.org/x/sync](https://golang.org/x/sync) | v0.25.0 | Go | BSD-3-Clause |
@@ -98,10 +98,10 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [@simplewebauthn/browser](https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/browser#readme) | 14.2.0 | npm | MIT |
 | [@standard-schema/spec](https://standardschema.dev) | 1.1.0 | npm | MIT |
 | [@standard-schema/utils](https://github.com/standard-schema/standard-schema#readme) | 0.3.0 | npm | MIT |
-| [@tanstack/query-core](https://tanstack.com/query) | 5.108.7 | npm | MIT |
-| [@tanstack/react-query](https://tanstack.com/query) | 5.108.7 | npm | MIT |
-| [@tanstack/react-virtual](https://tanstack.com/virtual) | 3.14.34 | npm | MIT |
-| [@tanstack/virtual-core](https://tanstack.com/virtual) | 3.20.0 | npm | MIT |
+| [@tanstack/query-core](https://tanstack.com/query) | 5.108.9 | npm | MIT |
+| [@tanstack/react-query](https://tanstack.com/query) | 5.108.9 | npm | MIT |
+| [@tanstack/react-virtual](https://tanstack.com/virtual) | 3.15.4 | npm | MIT |
+| [@tanstack/virtual-core](https://tanstack.com/virtual) | 3.22.2 | npm | MIT |
 | [@types/d3-array](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-array) | 3.2.2 | npm | MIT |
 | [@types/d3-color](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-color) | 3.1.3 | npm | MIT |
 | [@types/d3-ease](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/d3-ease) | 3.0.2 | npm | MIT |
@@ -118,7 +118,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [@types/katex](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/katex) | 0.16.8 | npm | MIT |
 | [@types/mdast](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/mdast) | 4.0.4 | npm | MIT |
 | [@types/ms](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/ms) | 2.1.0 | npm | MIT |
-| [@types/react](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react) | 19.3.3 | npm | MIT |
+| [@types/react](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react) | 19.3.4 | npm | MIT |
 | [@types/unist](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/unist) | 2.0.11 | npm | MIT |
 | [@types/unist](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/unist) | 3.0.3 | npm | MIT |
 | [@types/use-sync-external-store](https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/use-sync-external-store) | 0.0.6 | npm | MIT |
@@ -158,8 +158,8 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [devlop](https://github.com/wooorm/devlop#readme) | 1.1.0 | npm | MIT |
 | [dijkstrajs](https://github.com/tcort/dijkstrajs) | 1.0.3 | npm | MIT |
 | [emoji-regex](https://mths.be/emoji-regex) | 8.0.0 | npm | MIT |
-| [entities](https://github.com/fb55/entities#readme) | 6.0.1 | npm | BSD-2-Clause |
-| [es-toolkit](https://es-toolkit.dev) | 1.50.0 | npm | MIT |
+| [entities](https://github.com/fb55/entities#readme) | 9.0.0 | npm | BSD-2-Clause |
+| [es-toolkit](https://es-toolkit.dev) | 1.54.0 | npm | MIT |
 | [escape-string-regexp](https://github.com/sindresorhus/escape-string-regexp#readme) | 5.0.0 | npm | MIT |
 | [estree-util-is-identifier-name](https://github.com/syntax-tree/estree-util-is-identifier-name#readme) | 3.0.0 | npm | MIT |
 | [eventemitter3](https://github.com/primus/eventemitter3#readme) | 5.0.4 | npm | MIT |
@@ -167,7 +167,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [find-up](https://github.com/sindresorhus/find-up#readme) | 4.1.0 | npm | MIT |
 | [get-caller-file](https://github.com/stefanpenner/get-caller-file#readme) | 2.0.5 | npm | ISC |
 | [hast-util-from-dom](https://github.com/syntax-tree/hast-util-from-dom#readme) | 5.0.1 | npm | ISC |
-| [hast-util-from-html](https://github.com/syntax-tree/hast-util-from-html#readme) | 2.0.3 | npm | MIT |
+| [hast-util-from-html](https://github.com/syntax-tree/hast-util-from-html#readme) | 2.1.0 | npm | MIT |
 | [hast-util-from-html-isomorphic](https://github.com/syntax-tree/hast-util-from-html-isomorphic#readme) | 2.0.0 | npm | MIT |
 | [hast-util-from-parse5](https://github.com/syntax-tree/hast-util-from-parse5#readme) | 8.0.3 | npm | MIT |
 | [hast-util-is-element](https://github.com/syntax-tree/hast-util-is-element#readme) | 3.0.0 | npm | MIT |
@@ -180,10 +180,10 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [html-parse-stringify](https://github.com/i18next/html-parse-stringify) | 4.0.1 | npm | MIT |
 | [html-url-attributes](https://github.com/rehypejs/rehype-minify/tree/main#readme) | 3.0.1 | npm | MIT |
 | [html-void-elements](https://github.com/wooorm/html-void-elements#readme) | 3.0.0 | npm | MIT |
-| [i18next](https://www.i18next.com) | 27.2.12 | npm | MIT |
-| [i18next-browser-languagedetector](https://github.com/i18next/i18next-browser-languageDetector) | 8.3.1 | npm | MIT |
+| [i18next](https://www.i18next.com) | 27.2.15 | npm | MIT |
+| [i18next-browser-languagedetector](https://github.com/i18next/i18next-browser-languageDetector) | 8.3.2 | npm | MIT |
 | [immer](https://github.com/immerjs/immer#readme) | 11.1.15 | npm | MIT |
-| [immer](https://github.com/immerjs/immer#readme) | 11.2.14 | npm | MIT |
+| [immer](https://github.com/immerjs/immer#readme) | 11.2.15 | npm | MIT |
 | [inline-style-parser](https://github.com/remarkablemark/inline-style-parser#readme) | 0.2.7 | npm | MIT |
 | [internmap](https://github.com/mbostock/internmap/) | 2.0.3 | npm | ISC |
 | [is-alphabetical](https://github.com/wooorm/is-alphabetical#readme) | 2.0.1 | npm | MIT |
@@ -248,7 +248,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [p-locate](https://github.com/sindresorhus/p-locate#readme) | 4.1.0 | npm | MIT |
 | [p-try](https://github.com/sindresorhus/p-try#readme) | 2.2.0 | npm | MIT |
 | [parse-entities](https://github.com/wooorm/parse-entities#readme) | 4.0.2 | npm | MIT |
-| [parse5](https://parse5.js.org) | 7.3.0 | npm | MIT |
+| [parse5](https://parse5.js.org) | 8.1.1 | npm | MIT |
 | [path-exists](https://github.com/sindresorhus/path-exists#readme) | 4.0.0 | npm | MIT |
 | [pngjs](https://github.com/lukeapage/pngjs) | 5.0.0 | npm | MIT |
 | [property-information](https://github.com/wooorm/property-information#readme) | 7.2.0 | npm | MIT |
@@ -261,7 +261,7 @@ The web UI embeds the JetBrains Mono, Onest, and Schibsted Grotesk typefaces, an
 | [react-is](https://react.dev/) | 19.2.7 | npm | MIT |
 | [react-markdown](https://github.com/remarkjs/react-markdown#readme) | 10.1.0 | npm | MIT |
 | [react-redux](https://github.com/reduxjs/react-redux) | 9.3.0 | npm | MIT |
-| [react-router](https://github.com/remix-run/react-router#readme) | 8.5.4 | npm | MIT |
+| [react-router](https://github.com/remix-run/react-router#readme) | 8.5.5 | npm | MIT |
 | [recharts](https://github.com/recharts/recharts) | 3.11.3 | npm | MIT |
 | [redux](http://redux.js.org) | 5.0.1 | npm | MIT |
 | [redux-thunk](https://github.com/reduxjs/redux-thunk) | 3.1.0 | npm | MIT |
@@ -319,7 +319,7 @@ Packages that ship an identical license file are grouped under a single copy.
 
 Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
-Applies to: `decode-named-character-reference@1.3.0`, `hast-util-from-parse5@8.0.3`, `hast-util-to-html@9.0.6`, `hast-util-to-jsx-runtime@2.3.6`, `hastscript@9.0.1`, `markdown-table@3.0.4`, `mdast-util-find-and-replace@3.0.2`, `mdast-util-from-markdown@2.0.3`, `mdast-util-gfm@3.1.0`, `mdast-util-gfm-footnote@2.1.0`, `mdast-util-to-markdown@2.1.2`, `micromark@4.0.2`, `micromark-core-commonmark@2.0.3`, `micromark-extension-gfm-table@2.1.1`, `micromark-factory-destination@2.0.1`, `micromark-factory-label@2.0.1`, `micromark-factory-space@2.0.1`, `micromark-factory-title@2.0.1`, `micromark-factory-whitespace@2.0.1`, `micromark-util-character@2.1.1`, `micromark-util-chunked@2.0.1`, `micromark-util-classify-character@2.0.1`, `micromark-util-combine-extensions@2.0.1`, `micromark-util-decode-numeric-character-reference@2.0.2`, `micromark-util-decode-string@2.0.1`, `micromark-util-encode@2.0.1`, `micromark-util-html-tag-name@2.0.1`, `micromark-util-normalize-identifier@2.0.1`, `micromark-util-resolve-all@2.0.1`, `micromark-util-sanitize-uri@2.0.1`, `micromark-util-subtokenize@2.1.0`, `micromark-util-symbol@2.0.1`, `micromark-util-types@2.0.2`, `remark-gfm@4.0.1`, `remark-rehype@11.1.2`, `vfile-message@4.0.3`
+Applies to: `decode-named-character-reference@1.3.0`, `hast-util-from-html@2.1.0`, `hast-util-from-parse5@8.0.3`, `hast-util-to-html@9.0.6`, `hast-util-to-jsx-runtime@2.3.6`, `hastscript@9.0.1`, `markdown-table@3.0.4`, `mdast-util-find-and-replace@3.0.2`, `mdast-util-from-markdown@2.0.3`, `mdast-util-gfm@3.1.0`, `mdast-util-gfm-footnote@2.1.0`, `mdast-util-to-markdown@2.1.2`, `micromark@4.0.2`, `micromark-core-commonmark@2.0.3`, `micromark-extension-gfm-table@2.1.1`, `micromark-factory-destination@2.0.1`, `micromark-factory-label@2.0.1`, `micromark-factory-space@2.0.1`, `micromark-factory-title@2.0.1`, `micromark-factory-whitespace@2.0.1`, `micromark-util-character@2.1.1`, `micromark-util-chunked@2.0.1`, `micromark-util-classify-character@2.0.1`, `micromark-util-combine-extensions@2.0.1`, `micromark-util-decode-numeric-character-reference@2.0.2`, `micromark-util-decode-string@2.0.1`, `micromark-util-encode@2.0.1`, `micromark-util-html-tag-name@2.0.1`, `micromark-util-normalize-identifier@2.0.1`, `micromark-util-resolve-all@2.0.1`, `micromark-util-sanitize-uri@2.0.1`, `micromark-util-subtokenize@2.1.0`, `micromark-util-symbol@2.0.1`, `micromark-util-types@2.0.2`, `remark-gfm@4.0.1`, `remark-rehype@11.1.2`, `vfile-message@4.0.3`
 
 ```
 (The MIT License)
@@ -350,7 +350,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Copyright (c) Microsoft Corporation.
 
-Applies to: `@types/d3-array@3.2.2`, `@types/d3-color@3.1.3`, `@types/d3-ease@3.0.2`, `@types/d3-interpolate@3.0.4`, `@types/d3-path@3.1.1`, `@types/d3-scale@4.0.9`, `@types/d3-shape@3.1.8`, `@types/d3-time@3.0.4`, `@types/d3-timer@3.0.2`, `@types/debug@4.1.13`, `@types/estree@1.0.9`, `@types/estree-jsx@1.0.5`, `@types/hast@3.0.5`, `@types/katex@0.16.8`, `@types/mdast@4.0.4`, `@types/ms@2.1.0`, `@types/react@19.3.3`, `@types/unist@2.0.11`, `@types/unist@3.0.3`, `@types/use-sync-external-store@0.0.6`
+Applies to: `@types/d3-array@3.2.2`, `@types/d3-color@3.1.3`, `@types/d3-ease@3.0.2`, `@types/d3-interpolate@3.0.4`, `@types/d3-path@3.1.1`, `@types/d3-scale@4.0.9`, `@types/d3-shape@3.1.8`, `@types/d3-time@3.0.4`, `@types/d3-timer@3.0.2`, `@types/debug@4.1.13`, `@types/estree@1.0.9`, `@types/estree-jsx@1.0.5`, `@types/hast@3.0.5`, `@types/katex@0.16.8`, `@types/mdast@4.0.4`, `@types/ms@2.1.0`, `@types/react@19.3.4`, `@types/unist@2.0.11`, `@types/unist@3.0.3`, `@types/use-sync-external-store@0.0.6`
 
 ```
 MIT License
@@ -972,7 +972,7 @@ SOFTWARE.
 
 Copyright 2009 The Go Authors.
 
-Applies to: `golang.org/x/crypto@v0.61.0`, `golang.org/x/net@v0.65.0`, `golang.org/x/oauth2@v0.38.0`, `golang.org/x/sync@v0.25.0`, `golang.org/x/sys@v0.51.0`, `golang.org/x/text@v0.45.0`, `golang.org/x/time@v0.16.0`
+Applies to: `golang.org/x/crypto@v0.62.0`, `golang.org/x/net@v0.65.0`, `golang.org/x/oauth2@v0.38.0`, `golang.org/x/sync@v0.25.0`, `golang.org/x/sys@v0.51.0`, `golang.org/x/text@v0.45.0`, `golang.org/x/time@v0.16.0`
 
 ```
 Copyright 2009 The Go Authors.
@@ -1068,7 +1068,7 @@ SOFTWARE.
 
 Copyright (c) 2021-present Tanner Linsley
 
-Applies to: `@tanstack/query-core@5.108.7`, `@tanstack/react-query@5.108.7`, `@tanstack/react-virtual@3.14.34`, `@tanstack/virtual-core@3.20.0`
+Applies to: `@tanstack/query-core@5.108.9`, `@tanstack/react-query@5.108.9`, `@tanstack/react-virtual@3.15.4`, `@tanstack/virtual-core@3.22.2`
 
 ```
 MIT License
@@ -1214,7 +1214,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Copyright (c) 2015-present i18next
 
-Applies to: `i18next-browser-languagedetector@8.3.1`, `react-i18next@18.0.3`
+Applies to: `i18next-browser-languagedetector@8.3.2`, `react-i18next@18.0.3`
 
 ```
 The MIT License (MIT)
@@ -1244,7 +1244,7 @@ SOFTWARE.
 
 Copyright (c) 2017 Michel Weststrate
 
-Applies to: `immer@11.1.15`, `immer@11.2.14`
+Applies to: `immer@11.1.15`, `immer@11.2.15`
 
 ```
 MIT License
@@ -7130,7 +7130,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Copyright (c) Felix Böhm
 
-Applies to: `entities@6.0.1`
+Applies to: `entities@9.0.0`
 
 ```
 Copyright (c) Felix Böhm
@@ -7150,7 +7150,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright (c) 2024 Viva Republica, Inc.
 
-Applies to: `es-toolkit@1.50.0`
+Applies to: `es-toolkit@1.54.0`
 
 ```
 MIT License
@@ -7174,6 +7174,48 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----- NOTICE -----
+
+es-toolkit
+
+Parts of the test suite and compatibility layer in es-toolkit/compat are
+derived from Lodash (https://github.com/lodash/lodash).
+
+Lodash copyright notice and MIT permission notice:
+
+Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
+
+Based on Underscore.js, copyright Jeremy Ashkenas,
+DocumentCloud and Investigative Reporters & Editors <http://underscorejs.org/>
+
+This software consists of voluntary contributions made by many
+individuals. For exact contribution history, see the revision history
+available at https://github.com/lodash/lodash
+
+The following license applies to all parts of this software except as
+documented below:
+
+====
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT
@@ -7274,37 +7316,6 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
-```
-
-### MIT
-
-Copyright (c) 2022 Titus Wormer <tituswormer@gmail.com>
-
-Applies to: `hast-util-from-html@2.0.3`
-
-```
-(The MIT License)
-
-Copyright (c) 2022 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ### MIT
@@ -7434,7 +7445,7 @@ THE SOFTWARE.
 
 Copyright (c) 2011-present i18next
 
-Applies to: `i18next@27.2.12`
+Applies to: `i18next@27.2.15`
 
 ```
 The MIT License (MIT)
@@ -7687,7 +7698,7 @@ SOFTWARE.
 
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
 
-Applies to: `parse5@7.3.0`
+Applies to: `parse5@8.1.1`
 
 ```
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
@@ -7820,7 +7831,7 @@ SOFTWARE.
 
 Copyright (c) React Training LLC 2015-2019
 
-Applies to: `react-router@8.5.4`
+Applies to: `react-router@8.5.5`
 
 ```
 MIT License
