@@ -17,12 +17,12 @@
 	"dependencies": {
 		"@phosphor-icons/react": "^2.1.10",
 		"@simplewebauthn/browser": "^14.2.0",
-		"i18next": "^27.2.15",
+		"i18next": "^27.2.16",
 		"i18next-browser-languagedetector": "^8.3.2",
 		"qrcode": "^1.5.4",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",
-		"react-i18next": "^18.0.3",
+		"react-i18next": "^18.0.4",
 		"recharts": "^3.11.3"
 	},
 	"devDependencies": {
