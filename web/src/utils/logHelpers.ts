@@ -70,12 +70,7 @@ export const formatDurationCell = (ms: number): string =>
 	formatDuration(Math.round(ms));
 
 export type StatusBadgeVariant =
-	| "error"
-	| "warning"
-	| "info"
-	| "success"
-	| "orange"
-	| "muted";
+	"error" | "warning" | "info" | "success" | "orange" | "muted";
 
 /**
  * Maps a request's status code (plus error context) to a Badge variant.

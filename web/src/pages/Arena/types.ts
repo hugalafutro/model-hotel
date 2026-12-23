@@ -39,11 +39,7 @@ export interface BracketRound {
 }
 
 export type BracketPhase =
-	| "setup"
-	| "running"
-	| "voting"
-	| "next_round_ready"
-	| "finished";
+	"setup" | "running" | "voting" | "next_round_ready" | "finished";
 
 export interface WinnerModal {
 	winner: string;

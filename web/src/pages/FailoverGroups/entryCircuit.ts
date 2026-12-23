@@ -50,12 +50,7 @@ export function entryCircuitStatus(
 
 /** The state chip an entry shows. */
 export type EntryChip =
-	| "live"
-	| "busy"
-	| "open"
-	| "probe"
-	| "pinned"
-	| "reserved";
+	"live" | "busy" | "open" | "probe" | "pinned" | "reserved";
 
 /**
  * The chip of a blocking circuit: reserved when the operator's quota reserve

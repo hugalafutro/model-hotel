@@ -6,12 +6,7 @@ import { encodeCursor } from "../../utils/format";
 const optBool = (v?: string) => (v === undefined ? undefined : v === "true");
 
 export type ModelSortField =
-	| "name"
-	| "discovered"
-	| "context"
-	| "output"
-	| "provider"
-	| "status";
+	"name" | "discovered" | "context" | "output" | "provider" | "status";
 
 export interface ModelSortState {
 	field: ModelSortField;

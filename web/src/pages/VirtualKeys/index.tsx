@@ -33,13 +33,7 @@ import { KeyDetailModal } from "./KeyDetailModal";
 import { UsageSnippets } from "./UsageSnippets";
 
 type VKSortField =
-	| "name"
-	| "rps"
-	| "burst"
-	| "tpm"
-	| "created"
-	| "tokens"
-	| "last_used";
+	"name" | "rps" | "burst" | "tpm" | "created" | "tokens" | "last_used";
 
 /** Spend against the key's budget, or a muted "no budget". */
 function BudgetCell({ vk }: { vk: VirtualKey }) {

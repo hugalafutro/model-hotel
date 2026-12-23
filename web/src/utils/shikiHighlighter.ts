@@ -2,12 +2,7 @@ import type { HighlighterCore, LanguageRegistration } from "shiki/core";
 
 /** Languages used by the virtual-key and model-detail snippets. */
 export type SnippetLang =
-	| "bash"
-	| "powershell"
-	| "javascript"
-	| "python"
-	| "json"
-	| "yaml";
+	"bash" | "powershell" | "javascript" | "python" | "json" | "yaml";
 
 /**
  * Grammars available for highlighting, keyed by canonical shiki id. Each
