@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { ApiError } from "../../api/client";
@@ -659,23 +659,18 @@ describe("EventContext backup.failed toasts", () => {
 		);
 	}
 
-	// Leaves a "Create backup" call in the cache: one the server refused with
-	// the given HTTP status and operation, or one still in flight.
+	// Leaves a "Create backup" call in the cache that the server refused with
+	// the given HTTP status and operation.
 	function createMutation(
 		queryClient: QueryClient,
-		outcome: { status: number; operationId?: string } | "pending",
+		outcome: { status: number; operationId?: string },
 	) {
-		const error =
-			outcome === "pending"
-				? null
-				: new ApiError(
-						`status ${outcome.status}`,
-						outcome.status,
-						"backup_failed",
-						outcome.operationId
-							? { operation_id: outcome.operationId }
-							: undefined,
-					);
+		const error = new ApiError(
+			`status ${outcome.status}`,
+			outcome.status,
+			"backup_failed",
+			outcome.operationId ? { operation_id: outcome.operationId } : undefined,
+		);
 		queryClient.getMutationCache().build(
 			queryClient,
 			{ mutationKey: backupCreateMutationKey },
@@ -683,10 +678,10 @@ describe("EventContext backup.failed toasts", () => {
 				context: undefined,
 				data: undefined,
 				error,
-				failureCount: error ? 1 : 0,
+				failureCount: 1,
 				failureReason: error,
 				isPaused: false,
-				status: error ? "error" : "pending",
+				status: "error",
 				variables: undefined,
 				submittedAt: Date.now(),
 			},
@@ -707,15 +702,63 @@ describe("EventContext backup.failed toasts", () => {
 		},
 	);
 
-	it("skips a manual failure that arrives while this tab's own call is in flight", async () => {
+	// Starts a real "Create backup" call that stays in flight until the
+	// returned function refuses it with the given error.
+	function inFlightCreate(queryClient: QueryClient) {
+		let refuse: (error: ApiError) => void = () => {};
+		const reply = new Promise<never>((_, reject) => {
+			refuse = reject;
+		});
+		const call = queryClient
+			.getMutationCache()
+			.build(queryClient, {
+				mutationKey: backupCreateMutationKey,
+				mutationFn: () => reply,
+			})
+			.execute(undefined)
+			.catch(() => {});
+		return async (error: ApiError) => {
+			refuse(error);
+			await call;
+		};
+	}
+
+	it("skips a manual failure that arrived while this tab's own call was in flight", async () => {
 		const queryClient = new QueryClient();
-		createMutation(queryClient, "pending");
+		const refuse = inFlightCreate(queryClient);
+		serveEvents([failedBackupEvent("manual"), marker]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		// The failure is held, not toasted, while the call is in flight.
+		await screen.findByText(marker.message);
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+
+		await act(() =>
+			refuse(
+				new ApiError("status 500", 500, "backup_failed", {
+					operation_id: "op-1",
+				}),
+			),
+		);
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+	});
+
+	it("toasts a held manual failure once this tab's own call is refused as already running", async () => {
+		const queryClient = new QueryClient();
+		const refuse = inFlightCreate(queryClient);
 		serveEvents([failedBackupEvent("manual"), marker]);
 
 		renderWithEventProvider(<div />, queryClient);
 
 		await screen.findByText(marker.message);
 		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+
+		// A 409 ran no dump: the held failure is another operator's.
+		await act(() => refuse(new ApiError("status 409", 409)));
+		expect(
+			await screen.findByText("Backup failed: manual disk full"),
+		).toBeInTheDocument();
 	});
 
 	it("toasts another operator's manual failure after this tab's own call failed", async () => {
