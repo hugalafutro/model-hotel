@@ -13,7 +13,7 @@ the Go binary inside the image. The rest matter when you build or lint outside t
 | **Go** | 1.27+ | Backend runtime (required by `go.mod`) |
 | **Node.js** | 24+ | Frontend build tooling (CI uses Node 24; the Dockerfile uses `node:26-alpine`) |
 | **pnpm** | 12.11.2 | Frontend package manager (the `packageManager` version in `web/package.json`; self-switching is off, install it yourself) |
-| **PostgreSQL** | 16 | Database (Compose uses `postgres:16-alpine`) |
+| **PostgreSQL** | 16 | Database (Compose uses `postgres:16-alpine`; the app's backups also work against 17 and 18) |
 | **golangci-lint** | v2.14+ | Go linting (CI pins v2.14) |
 | **Python 3** | 3.x | The i18n gate, the coverage scripts, and the pre-push gate |
 
@@ -264,6 +264,23 @@ make test-db-down     # stop and remove it
 `docker-compose.test.yml` runs a throwaway `testdb` with no volume and durability turned off
 (`fsync=off`), which is why it is fast and why that config must never be copied into
 `docker-compose.yml`. Port 5433 keeps it clear of the app's own database, so both can run at once.
+
+The backup tests run the real `pg_dump` and `pg_restore`, whose major must match the test server's:
+`pg_dump` refuses a newer server, and `pg_restore` 17 or newer emits a setting a 16 server rejects.
+`make test`, `make test-parallel` and the pre-push gate therefore put `scripts/pg-tools-path` first
+on `PATH`. It reads the test image from `docker-compose.test.yml` and, when the host's client has a
+different major, shims both tools from that image through `docker run`. `PG_TEST_IMAGE` (for
+example `PG_TEST_IMAGE=postgres:18-alpine`) takes the tools from another image instead. It changes
+only the tools, not the server, so its major must match the server the tests use. The local test
+server on port 5433 is always 16. With 18 tools against it the app finds no 16 client, and the
+backup tests fail with 412 `backup_no_usable_client` (unless the host has its own 16 client in a
+versioned directory such as `/usr/lib/postgresql/16/bin`, which the app then picks). To test against 18 locally, do what CI's `Go Test (PostgreSQL 18)` job
+does: run a `postgres:18-alpine` server (user `modelhotel`, password `changeme`, database `testdb`)
+on a free port, point `TEST_DATABASE_URL` at it, and set `PG_TEST_IMAGE=postgres:18-alpine`, for
+example
+`TEST_DATABASE_URL="postgres://modelhotel:changeme@localhost:5434/testdb?sslmode=disable" PG_TEST_IMAGE=postgres:18-alpine make test`.
+A bare `go test ./internal/api/` on a
+machine with a different client needs `PATH="$(scripts/pg-tools-path):$PATH"`.
 
 **Test patterns:**
 
@@ -528,6 +545,7 @@ targeting it:
 | `Changed Surfaces` | Classifies what the push or PR touched; every job below is gated on its output |
 | `Go Test` | `go test -timeout 10m ./...` against PostgreSQL 16, then a 90% coverage threshold (`cmd/` and `tools/` excluded) |
 | `Go Race (N)` | `scripts/ci/go-race-shard.sh N 3`: `go test -race` over a third of every large package's tests plus a share of the small packages |
+| `Go Test (PostgreSQL 18)` | `go test ./internal/db ./internal/api` (the packages holding every path a server major changes: backup and restore, client selection, system stats, migrations) against a `postgres:18-alpine` server, with the 18 client tools taken from that image through `scripts/pg-tools-path` and `PG_TEST_IMAGE`, so backups are proven on both supported server majors |
 | `Go Lint` | `golangci-lint` v2.14 |
 | `Go Vet` | `go vet ./...` |
 | `Go Vulncheck` | `govulncheck`, which fails only on vulnerable functions the code actually calls |
@@ -551,6 +569,12 @@ rather than waving an untested merge through. Adding a job means adding its gate
 
 Other workflows cover CodeQL, image scanning, the Android app and its releases, Docker publishing and
 pruning, the README/Docker Hub and compose-snippet syncs, PR labelling, and publishing this wiki.
+The `Docker Build` job, and the image scan's rebuild before it publishes, run
+`scripts/ci/smoke-backup-image.sh` on the built image: it starts the image against a PostgreSQL 16
+server and an 18 server, takes a backup on each, checks that the 16 server refuses the backup made on
+18 with `backup_newer_postgres`, restores each backup on its own server, and then restores the
+16-made backup on the 18 server. It is the one test that runs the client tools shipped inside the
+image.
 
 ### Git Hooks
 

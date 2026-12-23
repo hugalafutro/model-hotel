@@ -1,6 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
-import { API_BASE, isAuthenticated, resetToLogin } from "../api/client";
+import {
+	API_BASE,
+	ApiError,
+	isAuthenticated,
+	resetToLogin,
+} from "../api/client";
+import { backupCreateMutationKey } from "../api/endpoints/settings";
 import { invalidateQuotaQueries } from "../hooks/useQuotaData";
 import { readSSEStream } from "../utils/sse";
 import { useToast } from "./ToastContext";
@@ -95,8 +101,35 @@ export function EventProvider({ children }: { children: ReactNode }) {
 							window.dispatchEvent(
 								new CustomEvent("server-event", { detail: event }),
 							);
-							// Only show toast for user-facing events, not request lifecycle
-							if (!event.type.startsWith("request.")) {
+							// Only show toast for user-facing events, not request lifecycle.
+							// A manual backup failure is skipped when this tab's own
+							// "Create backup" call is in flight or has just failed the way
+							// a dump fails (412 no usable client, 500 dump error): that
+							// call's error toast already names the failure in the
+							// operator's language. Any other refusal (409 already
+							// running, 401/403, network) ran no dump, so the event is
+							// someone else's and is toasted. The event and the HTTP reply
+							// race, so a call that failed within a minute of being sent
+							// counts too.
+							// ponytail: a dump failing over a minute after it was sent and
+							// whose reply beats the event is toasted twice; an error
+							// timestamp on the mutation would close that.
+							const ownBackupFailure =
+								event.type === "backup.failed" &&
+								event.metadata?.origin === "manual" &&
+								queryClient
+									.getMutationCache()
+									.findAll({ mutationKey: backupCreateMutationKey })
+									.some(
+										(m) =>
+											m.state.status === "pending" ||
+											(m.state.status === "error" &&
+												m.state.error instanceof ApiError &&
+												(m.state.error.status === 412 ||
+													m.state.error.status === 500) &&
+												Date.now() - m.state.submittedAt < 60_000),
+									);
+							if (!event.type.startsWith("request.") && !ownBackupFailure) {
 								toast(event.message, event.severity);
 							}
 							// Discovery also runs with no dashboard action behind it: a

@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "{{count}} 个 compose 容器已用内存总量",
 			"aggregateMemoryUsed_other": "{{count}} 个 compose 容器已用内存总量",
 			"aggregateMemoryLimit_one": "{{count}} 个 compose 容器报告的最高内存上限",
-			"aggregateMemoryLimit_other": "{{count}} 个 compose 容器报告的最高内存上限"
+			"aggregateMemoryLimit_other": "{{count}} 个 compose 容器报告的最高内存上限",
+			"dbVersion": "PostgreSQL 服务器版本 {{version}}"
 		},
 		"githubRepo": "GitHub 仓库",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "复制签名",
 			"signatureCopied": "签名已复制到剪贴板",
 			"signatureCopyFailed": "无法复制签名:{{message}}",
-			"totalSize": "所有备份的总大小：{{size}}"
+			"totalSize": "所有备份的总大小：{{size}}",
+			"serverVersion": "数据库服务器：PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "此镜像中没有任何 PostgreSQL 客户端能与 PostgreSQL {{server}} 服务器配合使用。可用客户端：{{clients}}。",
+				"noClientInstalled": "此镜像中未安装 PostgreSQL 客户端工具，因此无法备份或恢复 PostgreSQL {{server}} 服务器。",
+				"serverVersionUnknown": "无法读取 PostgreSQL 服务器版本，因此未选择任何客户端。可用客户端：{{clients}}。",
+				"serverVersionUnknownNoClient": "无法读取 PostgreSQL 服务器版本，且此镜像中未安装 PostgreSQL 客户端工具。",
+				"newerPostgresKnown": "此备份由较新的 PostgreSQL 创建（归档格式 {{archive}}），无法恢复到 PostgreSQL {{server}} 服务器。",
+				"newerPostgresUnknown": "此备份由较新的 PostgreSQL 创建（归档格式 {{archive}}），为此服务器选择的客户端无法读取。"
+			}
 		},
 		"appearance": {
 			"title": "外观",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "预算警告（已用 80%）",
 				"budget_exceeded": "预算超支（请求被拒绝）",
 				"quota_status_lost": "提供商配额读取丢失（无套餐或密钥被拒绝）",
-				"quota_status_restored": "提供商配额读取已恢复"
+				"quota_status_restored": "提供商配额读取已恢复",
+				"backup_failed": "备份失败"
 			},
 			"events": {
 				"all": "全选",
@@ -2301,7 +2312,8 @@
 				"high_availability": "高可用",
 				"quota": "配额",
 				"security": "安全",
-				"budgets": "预算"
+				"budgets": "预算",
+				"backup": "备份"
 			}
 		},
 		"totp": {

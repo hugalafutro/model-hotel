@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Minne som används i {{count}} compose-container",
 			"aggregateMemoryUsed_other": "Minne som används i {{count}} compose-containrar",
 			"aggregateMemoryLimit_one": "Högsta minnesgräns rapporterad av {{count}} compose-container",
-			"aggregateMemoryLimit_other": "Högsta minnesgräns rapporterad av {{count}} compose-containrar"
+			"aggregateMemoryLimit_other": "Högsta minnesgräns rapporterad av {{count}} compose-containrar",
+			"dbVersion": "PostgreSQL-serverversion {{version}}"
 		},
 		"githubRepo": "GitHub-repo",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Kopiera signatur",
 			"signatureCopied": "Signaturen kopierad till urklipp",
 			"signatureCopyFailed": "Kunde inte kopiera signaturen: {{message}}",
-			"totalSize": "Total storlek på alla säkerhetskopior: {{size}}"
+			"totalSize": "Total storlek på alla säkerhetskopior: {{size}}",
+			"serverVersion": "Databasserver: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Ingen PostgreSQL-klient i den här avbildningen kan arbeta med PostgreSQL {{server}}-servern. Tillgängliga klienter: {{clients}}.",
+				"noClientInstalled": "Inga PostgreSQL-klientverktyg är installerade i den här avbildningen, så PostgreSQL {{server}}-servern kan inte säkerhetskopieras eller återställas.",
+				"serverVersionUnknown": "PostgreSQL-serverns version kunde inte läsas, så ingen klient valdes. Tillgängliga klienter: {{clients}}.",
+				"serverVersionUnknownNoClient": "PostgreSQL-serverns version kunde inte läsas, och inga PostgreSQL-klientverktyg är installerade i den här avbildningen.",
+				"newerPostgresKnown": "Den här säkerhetskopian gjordes av en nyare PostgreSQL (arkivformat {{archive}}) och kan inte återställas till PostgreSQL {{server}}-servern.",
+				"newerPostgresUnknown": "Den här säkerhetskopian gjordes av en nyare PostgreSQL (arkivformat {{archive}}) än vad klienten som valts för den här servern kan läsa."
+			}
 		},
 		"appearance": {
 			"title": "Utseende",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Budgetvarning (80 % förbrukat)",
 				"budget_exceeded": "Budget överskriden (förfrågningar avvisade)",
 				"quota_status_lost": "Leverantörens kvotavläsning förlorad (ingen plan eller nyckel avvisad)",
-				"quota_status_restored": "Leverantörens kvotavläsning återställd"
+				"quota_status_restored": "Leverantörens kvotavläsning återställd",
+				"backup_failed": "Säkerhetskopiering misslyckades"
 			},
 			"events": {
 				"all": "Markera allt",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Hög tillgänglighet",
 				"quota": "Kvot",
 				"security": "Säkerhet",
-				"budgets": "Budgetar"
+				"budgets": "Budgetar",
+				"backup": "Säkerhetskopiering"
 			}
 		},
 		"totp": {

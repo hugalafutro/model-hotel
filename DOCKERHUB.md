@@ -263,7 +263,11 @@ For pushed alerts rather than scraping, **Settings → Alerts** POSTs short summ
 
 Backups from the Settings page or `POST /api/backups` use an unfiltered `pg_dump --format=custom` with zstd compression (level 12 on request, level 19 for scheduled backups), so the `.dump` holds every table: providers (encrypted keys), models, virtual key hashes, failover groups and settings, but also request and app logs, the audit log, discovery history, quota snapshots, user accounts, TOTP secrets and recovery-code hashes, and WebAuthn credentials and sessions. Treat a `.dump` as sensitive.
 
-The dumps are zstd-compressed, so restoring outside the app needs `pg_restore` 16 or later built with zstd (the `postgres:16-alpine` image qualifies).
+The image carries the PostgreSQL 16 and 18 client tools and picks the right one for the server's version, so backup and restore work against a PostgreSQL 16, 17 or 18 server (an external 17 or 18 server used to fail every backup). The dashboard shows the server's PostgreSQL version in its system status and on the Settings backup panel. A failed backup, manual or scheduled, raises the `backup.failed` alert.
+
+A backup made on a PostgreSQL 17 or newer server cannot be restored onto a 16 server: its archive format is too new for PostgreSQL 16's tools. The dashboard says so instead of failing with a generic error. A backup made on 16 restores onto 16, 17 and 18.
+
+The dumps are zstd-compressed, so restoring outside the app needs `pg_restore` built with zstd: version 16 or later for a backup of a 16 server (the `postgres:16-alpine` image qualifies), 18 or later for a backup of a 17 or 18 server (`postgres:18-alpine`).
 
 ```bash
 # Direct

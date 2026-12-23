@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "זיכרון בשימוש ב-{{count}} מכולות compose",
 			"aggregateMemoryLimit_one": "מגבלת הזיכרון הגבוהה ביותר שדווחה על ידי {{count}} מכולת compose",
 			"aggregateMemoryLimit_two": "מגבלת הזיכרון הגבוהה ביותר שדווחה על ידי {{count}} מכולות compose",
-			"aggregateMemoryLimit_other": "מגבלת הזיכרון הגבוהה ביותר שדווחה על ידי {{count}} מכולות compose"
+			"aggregateMemoryLimit_other": "מגבלת הזיכרון הגבוהה ביותר שדווחה על ידי {{count}} מכולות compose",
+			"dbVersion": "גרסת שרת PostgreSQL {{version}}"
 		},
 		"githubRepo": "מאגר GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "העתק חתימה",
 			"signatureCopied": "החתימה הועתקה ללוח",
 			"signatureCopyFailed": "לא ניתן להעתיק את החתימה: {{message}}",
-			"totalSize": "גודל כולל של כל הגיבויים: {{size}}"
+			"totalSize": "גודל כולל של כל הגיבויים: {{size}}",
+			"serverVersion": "שרת מסד הנתונים: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "אף לקוח PostgreSQL בתמונה זו אינו יכול לעבוד עם שרת PostgreSQL {{server}}. לקוחות זמינים: {{clients}}.",
+				"noClientInstalled": "לא מותקנים כלי לקוח של PostgreSQL בתמונה זו, ולכן לא ניתן לגבות או לשחזר את שרת PostgreSQL {{server}}.",
+				"serverVersionUnknown": "לא ניתן היה לקרוא את גרסת שרת PostgreSQL, ולכן לא נבחר לקוח. לקוחות זמינים: {{clients}}.",
+				"serverVersionUnknownNoClient": "לא ניתן היה לקרוא את גרסת שרת PostgreSQL, ולא מותקנים כלי לקוח של PostgreSQL בתמונה זו.",
+				"newerPostgresKnown": "גיבוי זה נוצר על ידי PostgreSQL חדש יותר (תבנית ארכיון {{archive}}) ולא ניתן לשחזר אותו לשרת PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "גיבוי זה נוצר על ידי PostgreSQL חדש יותר (תבנית ארכיון {{archive}}) ממה שהלקוח שנבחר לשרת זה יכול לקרוא."
+			}
 		},
 		"appearance": {
 			"title": "מראה",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "אזהרת תקציב (נוצלו 80%)",
 				"budget_exceeded": "חריגה מהתקציב (בקשות נדחו)",
 				"quota_status_lost": "קריאת המכסה של הספק אבדה (אין תוכנית או מפתח נדחה)",
-				"quota_status_restored": "קריאת המכסה של הספק שוחזרה"
+				"quota_status_restored": "קריאת המכסה של הספק שוחזרה",
+				"backup_failed": "הגיבוי נכשל"
 			},
 			"events": {
 				"all": "בחר הכל",
@@ -2366,7 +2377,8 @@
 				"high_availability": "זמינות גבוהה",
 				"quota": "מכסה",
 				"security": "אבטחה",
-				"budgets": "תקציבים"
+				"budgets": "תקציבים",
+				"backup": "גיבוי"
 			}
 		},
 		"totp": {

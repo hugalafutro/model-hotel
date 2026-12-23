@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Bộ nhớ đang dùng trên {{count}} vùng chứa compose",
 			"aggregateMemoryUsed_other": "Bộ nhớ đang dùng trên {{count}} vùng chứa compose",
 			"aggregateMemoryLimit_one": "Giới hạn bộ nhớ cao nhất do {{count}} vùng chứa compose báo cáo",
-			"aggregateMemoryLimit_other": "Giới hạn bộ nhớ cao nhất do {{count}} vùng chứa compose báo cáo"
+			"aggregateMemoryLimit_other": "Giới hạn bộ nhớ cao nhất do {{count}} vùng chứa compose báo cáo",
+			"dbVersion": "Phiên bản máy chủ PostgreSQL {{version}}"
 		},
 		"githubRepo": "Kho lưu trữ GitHub",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Sao chép chữ ký",
 			"signatureCopied": "Đã sao chép chữ ký vào bảng nhớ tạm",
 			"signatureCopyFailed": "Không thể sao chép chữ ký: {{message}}",
-			"totalSize": "Tổng dung lượng tất cả bản sao lưu: {{size}}"
+			"totalSize": "Tổng dung lượng tất cả bản sao lưu: {{size}}",
+			"serverVersion": "Máy chủ cơ sở dữ liệu: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Không có ứng dụng khách PostgreSQL nào trong image này có thể làm việc với máy chủ PostgreSQL {{server}}. Ứng dụng khách hiện có: {{clients}}.",
+				"noClientInstalled": "Image này không cài đặt công cụ khách PostgreSQL, vì vậy không thể sao lưu hoặc khôi phục máy chủ PostgreSQL {{server}}.",
+				"serverVersionUnknown": "Không đọc được phiên bản máy chủ PostgreSQL, vì vậy không có ứng dụng khách nào được chọn. Ứng dụng khách hiện có: {{clients}}.",
+				"serverVersionUnknownNoClient": "Không đọc được phiên bản máy chủ PostgreSQL và image này không cài đặt công cụ khách PostgreSQL.",
+				"newerPostgresKnown": "Bản sao lưu này được tạo bởi PostgreSQL mới hơn (định dạng lưu trữ {{archive}}) và không thể khôi phục vào máy chủ PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Bản sao lưu này được tạo bởi PostgreSQL mới hơn (định dạng lưu trữ {{archive}}) so với khả năng đọc của ứng dụng khách được chọn cho máy chủ này."
+			}
 		},
 		"appearance": {
 			"title": "Hình thức",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Cảnh báo ngân sách (đã dùng 80%)",
 				"budget_exceeded": "Vượt ngân sách (yêu cầu bị từ chối)",
 				"quota_status_lost": "Mất kết quả đọc hạn mức của nhà cung cấp (không có gói hoặc khóa bị từ chối)",
-				"quota_status_restored": "Đã khôi phục kết quả đọc hạn mức của nhà cung cấp"
+				"quota_status_restored": "Đã khôi phục kết quả đọc hạn mức của nhà cung cấp",
+				"backup_failed": "Sao lưu không thành công"
 			},
 			"events": {
 				"all": "Chọn tất cả",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Tính sẵn sàng cao",
 				"quota": "Hạn mức",
 				"security": "Bảo mật",
-				"budgets": "Ngân sách"
+				"budgets": "Ngân sách",
+				"backup": "Sao lưu"
 			}
 		},
 		"totp": {

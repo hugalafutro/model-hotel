@@ -77,8 +77,9 @@ jobs:
       || needs.changes.outputs.all_coverage != 'false'
     # Pinned, not ubuntu-latest: the backup tests need the PostgreSQL 16 client
     # tools that ubuntu-24.04 ships, matching the postgres:16 service and the
-    # postgresql16-client in the app image. ubuntu-26.04 ships 18, whose dumps
-    # carry "SET transaction_timeout" and fail pg_restore against a 16 server.
+    # 16 client in the app image (/usr/libexec/postgresql16/). ubuntu-26.04
+    # ships 18, whose dumps carry "SET transaction_timeout" and fail pg_restore
+    # against a 16 server. The 18 line has its own job (Go Test (PostgreSQL 18)).
     runs-on: ubuntu-24.04
     env:
       POSTGRES_PASSWORD: changeme
@@ -157,6 +158,70 @@ jobs:
           name: go-coverage
           path: coverage.out
           retention-days: 1
+
+  # The PostgreSQL-backed packages against a PostgreSQL 18 server with client
+  # 18 tools, the app image's other supported line (Go Test covers 16). Only
+  # internal/db and internal/api: they hold every path a server major changes
+  # (pg_dump/pg_restore, the client selection, server_version and the
+  # connection count in the system stats, the migrations), and measured
+  # against an 18 server they took 130s wall where the whole suite took 171s.
+  # No coverage: Go Test owns the threshold.
+  #
+  # The runner (pinned for Go Test's 16 tools) ships client 16 only, so
+  # scripts/pg-tools-path, told the server image through PG_TEST_IMAGE, puts
+  # pg_dump/pg_restore shims first on PATH that run them from that image. psql
+  # stays the runner's 16: it has no server-version check, and the backup tests
+  # only send it plain DDL.
+  go-test-pg18:
+    name: Go Test (PostgreSQL 18)
+    needs: changes
+    # `!= 'false'`: an output the gate never wrote must run the job.
+    if: needs.changes.outputs.go != 'false'
+    runs-on: ubuntu-24.04
+    env:
+      POSTGRES_PASSWORD: changeme
+      # The same tag as the service image below (a service image cannot read env).
+      PG_TEST_IMAGE: postgres:18-alpine
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: modelhotel
+          POSTGRES_PASSWORD: changeme
+          POSTGRES_DB: testdb
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Put the PostgreSQL 18 client tools first on PATH
+        run: |
+          pgtools="$(scripts/pg-tools-path)"
+          [ -n "$pgtools" ]
+          echo "$pgtools" >>"$GITHUB_PATH"
+
+      # The shims mount /tmp only, so the probe dump is written there.
+      - name: Check pg_dump / pg_restore are 18 and built with zstd
+        run: |
+          pg_dump --version && pg_restore --version
+          pg_dump --version | grep -q ' 18\.' && pg_restore --version | grep -q ' 18\.'
+          pg_dump --format=custom --compress=zstd:1 --schema-only --file=/tmp/zstd-probe.dump "postgres://modelhotel:${{ env.POSTGRES_PASSWORD }}@localhost:5433/testdb?sslmode=disable"
+          rm -f /tmp/zstd-probe.dump
+
+      - name: Run tests
+        env:
+          TEST_DATABASE_URL: postgres://modelhotel:${{ env.POSTGRES_PASSWORD }}@localhost:5433/testdb?sslmode=disable
+        run: go test -timeout 10m ./internal/db ./internal/api
 
   # The race detector, over every package, split across three runners. The only
   # tests left out are those in `//go:build !race` files: single-goroutine tests
@@ -418,7 +483,7 @@ jobs:
           cp contrib/crowdsec/scenarios/*.yaml         hub/scenarios/hugalafutro/
           cp contrib/crowdsec/collections/*.yaml       hub/collections/hugalafutro/
           rm -rf hub/.tests/model-hotel-*
-          cp -r contrib/crowdsec/tests/model-hotel-*   hub/.tests/
+          cp -R contrib/crowdsec/tests/model-hotel-*   hub/.tests/
 
       # Through the image's own entrypoint and then `docker exec`: it builds
       # /etc/crowdsec on first boot, and `--entrypoint cscli` skips that and
@@ -921,6 +986,13 @@ jobs:
       - name: Build Docker image
         run: docker build -t model-hotel:ci .
 
+      # The Go tests run the runner's client tools, never the image's: this
+      # backs up and restores through the built image against a 16 and an 18
+      # server, and checks the 16 stack refuses an 18-made dump.
+      - name: Backup smoke test against PostgreSQL 16 and 18
+        timeout-minutes: 15
+        run: scripts/ci/smoke-backup-image.sh model-hotel:ci
+
       # Gate on fixable HIGH/CRITICAL vulns only: ignore-unfixed keeps CI green
       # when a CVE has no upstream patch yet (nothing actionable), and the
       # `apk upgrade` in the Dockerfile means a fixable Alpine CVE usually
@@ -970,6 +1042,7 @@ jobs:
       # as "nothing went wrong" and publish an entirely untested image.
       - changes
       - go-test
+      - go-test-pg18
       - go-race
       - go-lint
       - go-vet

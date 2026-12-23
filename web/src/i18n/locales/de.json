@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Über {{count}} Compose-Container hinweg genutzter Arbeitsspeicher",
 			"aggregateMemoryUsed_other": "Über {{count}} Compose-Container hinweg genutzter Arbeitsspeicher",
 			"aggregateMemoryLimit_one": "Höchstes von {{count}} Compose-Container gemeldetes Speicherlimit",
-			"aggregateMemoryLimit_other": "Höchstes von {{count}} Compose-Containern gemeldetes Speicherlimit"
+			"aggregateMemoryLimit_other": "Höchstes von {{count}} Compose-Containern gemeldetes Speicherlimit",
+			"dbVersion": "PostgreSQL-Serverversion {{version}}"
 		},
 		"githubRepo": "GitHub-Repository",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Signatur kopieren",
 			"signatureCopied": "Signatur in die Zwischenablage kopiert",
 			"signatureCopyFailed": "Signatur konnte nicht kopiert werden: {{message}}",
-			"totalSize": "Gesamtgröße aller Sicherungen: {{size}}"
+			"totalSize": "Gesamtgröße aller Sicherungen: {{size}}",
+			"serverVersion": "Datenbankserver: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Kein PostgreSQL-Client in diesem Image kann mit dem PostgreSQL-{{server}}-Server arbeiten. Verfügbare Clients: {{clients}}.",
+				"noClientInstalled": "In diesem Image sind keine PostgreSQL-Client-Werkzeuge installiert, daher kann der PostgreSQL-{{server}}-Server weder gesichert noch wiederhergestellt werden.",
+				"serverVersionUnknown": "Die Version des PostgreSQL-Servers konnte nicht gelesen werden, daher wurde kein Client gewählt. Verfügbare Clients: {{clients}}.",
+				"serverVersionUnknownNoClient": "Die Version des PostgreSQL-Servers konnte nicht gelesen werden, und in diesem Image sind keine PostgreSQL-Client-Werkzeuge installiert.",
+				"newerPostgresKnown": "Diese Sicherung wurde von einem neueren PostgreSQL erstellt (Archivformat {{archive}}) und kann nicht in den PostgreSQL-{{server}}-Server wiederhergestellt werden.",
+				"newerPostgresUnknown": "Diese Sicherung wurde von einem neueren PostgreSQL erstellt (Archivformat {{archive}}), als der für diesen Server gewählte Client lesen kann."
+			}
 		},
 		"appearance": {
 			"title": "Erscheinungsbild",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Budgetwarnung (80 % ausgegeben)",
 				"budget_exceeded": "Budget überschritten (Anfragen abgelehnt)",
 				"quota_status_lost": "Kontingentabfrage des Anbieters ausgefallen (kein Plan oder Schlüssel abgelehnt)",
-				"quota_status_restored": "Kontingentabfrage des Anbieters wiederhergestellt"
+				"quota_status_restored": "Kontingentabfrage des Anbieters wiederhergestellt",
+				"backup_failed": "Sicherung fehlgeschlagen"
 			},
 			"events": {
 				"all": "Alles auswählen",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Hochverfügbarkeit",
 				"quota": "Kontingent",
 				"security": "Sicherheit",
-				"budgets": "Budgets"
+				"budgets": "Budgets",
+				"backup": "Sicherung"
 			}
 		},
 		"totp": {

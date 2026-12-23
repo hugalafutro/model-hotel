@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Mémoire utilisée sur {{count}} conteneurs compose",
 			"aggregateMemoryLimit_one": "Limite de mémoire la plus élevée signalée par {{count}} conteneur compose",
 			"aggregateMemoryLimit_many": "Limite de mémoire la plus élevée signalée par {{count}} conteneurs compose",
-			"aggregateMemoryLimit_other": "Limite de mémoire la plus élevée signalée par {{count}} conteneurs compose"
+			"aggregateMemoryLimit_other": "Limite de mémoire la plus élevée signalée par {{count}} conteneurs compose",
+			"dbVersion": "Version du serveur PostgreSQL {{version}}"
 		},
 		"githubRepo": "Dépôt GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Copier la signature",
 			"signatureCopied": "Signature copiée dans le presse-papiers",
 			"signatureCopyFailed": "Impossible de copier la signature : {{message}}",
-			"totalSize": "Taille totale de toutes les sauvegardes : {{size}}"
+			"totalSize": "Taille totale de toutes les sauvegardes : {{size}}",
+			"serverVersion": "Serveur de base de données : PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Aucun client PostgreSQL de cette image ne peut fonctionner avec le serveur PostgreSQL {{server}}. Clients disponibles : {{clients}}.",
+				"noClientInstalled": "Aucun outil client PostgreSQL n'est installé dans cette image, le serveur PostgreSQL {{server}} ne peut donc être ni sauvegardé ni restauré.",
+				"serverVersionUnknown": "La version du serveur PostgreSQL n'a pas pu être lue, aucun client n'a donc été choisi. Clients disponibles : {{clients}}.",
+				"serverVersionUnknownNoClient": "La version du serveur PostgreSQL n'a pas pu être lue et aucun outil client PostgreSQL n'est installé dans cette image.",
+				"newerPostgresKnown": "Cette sauvegarde a été créée par un PostgreSQL plus récent (format d'archive {{archive}}) et ne peut pas être restaurée sur le serveur PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Cette sauvegarde a été créée par un PostgreSQL plus récent (format d'archive {{archive}}) que ce que le client choisi pour ce serveur peut lire."
+			}
 		},
 		"appearance": {
 			"title": "Apparence",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Alerte budget (80 % dépensés)",
 				"budget_exceeded": "Budget dépassé (requêtes refusées)",
 				"quota_status_lost": "Lecture du quota du fournisseur perdue (aucun forfait ou clé refusée)",
-				"quota_status_restored": "Lecture du quota du fournisseur rétablie"
+				"quota_status_restored": "Lecture du quota du fournisseur rétablie",
+				"backup_failed": "Échec de la sauvegarde"
 			},
 			"events": {
 				"all": "Tout sélectionner",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Haute disponibilité",
 				"quota": "Quota",
 				"security": "Sécurité",
-				"budgets": "Budgets"
+				"budgets": "Budgets",
+				"backup": "Sauvegarde"
 			}
 		},
 		"totp": {

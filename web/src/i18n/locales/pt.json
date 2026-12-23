@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Memória usada em {{count}} contentores de compose",
 			"aggregateMemoryLimit_one": "Limite de memória mais alto comunicado por {{count}} contentor de compose",
 			"aggregateMemoryLimit_many": "Limite de memória mais alto comunicado por {{count}} contentores de compose",
-			"aggregateMemoryLimit_other": "Limite de memória mais alto comunicado por {{count}} contentores de compose"
+			"aggregateMemoryLimit_other": "Limite de memória mais alto comunicado por {{count}} contentores de compose",
+			"dbVersion": "Versão do servidor PostgreSQL {{version}}"
 		},
 		"githubRepo": "Repositório do GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Copiar assinatura",
 			"signatureCopied": "Assinatura copiada para a área de transferência",
 			"signatureCopyFailed": "Não foi possível copiar a assinatura: {{message}}",
-			"totalSize": "Tamanho total de todos os backups: {{size}}"
+			"totalSize": "Tamanho total de todos os backups: {{size}}",
+			"serverVersion": "Servidor de banco de dados: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Nenhum cliente PostgreSQL desta imagem consegue trabalhar com o servidor PostgreSQL {{server}}. Clientes disponíveis: {{clients}}.",
+				"noClientInstalled": "Nenhuma ferramenta cliente do PostgreSQL está instalada nesta imagem, então o servidor PostgreSQL {{server}} não pode ter backup feito nem ser restaurado.",
+				"serverVersionUnknown": "Não foi possível ler a versão do servidor PostgreSQL, então nenhum cliente foi escolhido. Clientes disponíveis: {{clients}}.",
+				"serverVersionUnknownNoClient": "Não foi possível ler a versão do servidor PostgreSQL, e nenhuma ferramenta cliente do PostgreSQL está instalada nesta imagem.",
+				"newerPostgresKnown": "Este backup foi feito por um PostgreSQL mais novo (formato de arquivo {{archive}}) e não pode ser restaurado no servidor PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Este backup foi feito por um PostgreSQL mais novo (formato de arquivo {{archive}}) do que o cliente escolhido para este servidor consegue ler."
+			}
 		},
 		"appearance": {
 			"title": "Aparência",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Aviso de orçamento (80% gasto)",
 				"budget_exceeded": "Orçamento excedido (solicitações recusadas)",
 				"quota_status_lost": "Leitura de cota do provedor perdida (sem plano ou chave rejeitada)",
-				"quota_status_restored": "Leitura de cota do provedor restaurada"
+				"quota_status_restored": "Leitura de cota do provedor restaurada",
+				"backup_failed": "Falha no backup"
 			},
 			"events": {
 				"all": "Selecionar tudo",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Alta disponibilidade",
 				"quota": "Cota",
 				"security": "Segurança",
-				"budgets": "Orçamentos"
+				"budgets": "Orçamentos",
+				"backup": "Cópia de segurança"
 			}
 		},
 		"totp": {

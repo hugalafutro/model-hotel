@@ -5,8 +5,9 @@
 # The backup tests dump and restore against the test server, and the client
 # major has to equal the server's: pg_dump refuses a server newer than itself,
 # and a newer pg_restore emits settings the older server rejects (18 into 16
-# fails on SET transaction_timeout). CI, the app image and compose all pin the
-# same major, so this only matters on a dev machine whose client moved ahead.
+# fails on SET transaction_timeout). The server image is the one
+# docker-compose.test.yml names, or PG_TEST_IMAGE when set (CI's PostgreSQL 18
+# job sets it to the image of its own test service).
 #
 # When the host client major differs from the server image's and docker is
 # available, the directory holds shims that run the tools from the same image
@@ -23,14 +24,18 @@ DIR="$REPO_ROOT/bin/pg-tools"
 mkdir -p "$DIR"
 chmod 700 "$DIR"
 
-image="$(grep -m1 -oE 'image:[[:space:]]*postgres:[^[:space:]]+' "$REPO_ROOT/docker-compose.test.yml" | sed 's/image:[[:space:]]*//' || true)"
+image="${PG_TEST_IMAGE:-$(grep -m1 -oE 'image:[[:space:]]*postgres:[^[:space:]]+' "$REPO_ROOT/docker-compose.test.yml" | sed 's/image:[[:space:]]*//' || true)}"
 if [ -z "$image" ]; then
 	# Fail closed, but say so: under set -e a silent grep miss surfaced as the
 	# test targets' "printed no directory" with nothing to go on.
 	echo "pg-tools-path: no literal postgres image tag in docker-compose.test.yml; cannot match the client major" >&2
 	exit 1
 fi
-server_major="$(printf '%s' "$image" | sed -E 's/^postgres:([0-9]+).*/\1/')"
+server_major="$(printf '%s' "$image" | sed -nE 's/^postgres:([0-9]+).*/\1/p')"
+if [ -z "$server_major" ]; then
+	echo "pg-tools-path: $image is not a postgres:<major> tag; cannot match the client major" >&2
+	exit 1
+fi
 # The host client is read with this directory taken off PATH: a call made while
 # an earlier call's shim is already first on PATH would otherwise read the
 # shim's version, take the host for a match and delete the shims under a test
@@ -42,7 +47,7 @@ host_path="${host_path#:}"
 host_path="${host_path%:}"
 host_major="$( (PATH="$host_path" pg_restore --version 2>/dev/null || true) | sed -nE 's/.*\) ([0-9]+)\..*/\1/p')"
 
-if [ -n "$server_major" ] && [ "$host_major" != "$server_major" ] && command -v docker >/dev/null 2>&1; then
+if [ "$host_major" != "$server_major" ] && command -v docker >/dev/null 2>&1; then
 	# Mount arguments and the image reference are shell-quoted into the shim,
 	# so a TMPDIR with spaces stays one argument and the shim's contract holds
 	# for whatever the compose file names.

@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "{{count}} compose kapsayıcısında kullanılan bellek",
 			"aggregateMemoryUsed_other": "{{count}} compose kapsayıcısında kullanılan bellek",
 			"aggregateMemoryLimit_one": "{{count}} compose kapsayıcısının bildirdiği en yüksek bellek sınırı",
-			"aggregateMemoryLimit_other": "{{count}} compose kapsayıcısının bildirdiği en yüksek bellek sınırı"
+			"aggregateMemoryLimit_other": "{{count}} compose kapsayıcısının bildirdiği en yüksek bellek sınırı",
+			"dbVersion": "PostgreSQL sunucu sürümü {{version}}"
 		},
 		"githubRepo": "GitHub deposu",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "İmzayı kopyala",
 			"signatureCopied": "İmza panoya kopyalandı",
 			"signatureCopyFailed": "İmza kopyalanamadı: {{message}}",
-			"totalSize": "Tüm yedeklerin toplam boyutu: {{size}}"
+			"totalSize": "Tüm yedeklerin toplam boyutu: {{size}}",
+			"serverVersion": "Veritabanı sunucusu: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Bu imajdaki hiçbir PostgreSQL istemcisi PostgreSQL {{server}} sunucusuyla çalışamıyor. Kullanılabilir istemciler: {{clients}}.",
+				"noClientInstalled": "Bu imajda PostgreSQL istemci araçları yüklü değil, bu nedenle PostgreSQL {{server}} sunucusu yedeklenemez veya geri yüklenemez.",
+				"serverVersionUnknown": "PostgreSQL sunucu sürümü okunamadı, bu nedenle hiçbir istemci seçilmedi. Kullanılabilir istemciler: {{clients}}.",
+				"serverVersionUnknownNoClient": "PostgreSQL sunucu sürümü okunamadı ve bu imajda PostgreSQL istemci araçları yüklü değil.",
+				"newerPostgresKnown": "Bu yedek daha yeni bir PostgreSQL ile oluşturuldu (arşiv biçimi {{archive}}) ve PostgreSQL {{server}} sunucusuna geri yüklenemez.",
+				"newerPostgresUnknown": "Bu yedek, bu sunucu için seçilen istemcinin okuyabileceğinden daha yeni bir PostgreSQL ile oluşturuldu (arşiv biçimi {{archive}})."
+			}
 		},
 		"appearance": {
 			"title": "Görünüm",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Bütçe uyarısı (%80 harcandı)",
 				"budget_exceeded": "Bütçe aşıldı (istekler reddedildi)",
 				"quota_status_lost": "Sağlayıcının kota okuması kesildi (plan yok veya anahtar reddedildi)",
-				"quota_status_restored": "Sağlayıcının kota okuması geri geldi"
+				"quota_status_restored": "Sağlayıcının kota okuması geri geldi",
+				"backup_failed": "Yedekleme başarısız oldu"
 			},
 			"events": {
 				"all": "Tümünü seç",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Yüksek erişilebilirlik",
 				"quota": "Kota",
 				"security": "Güvenlik",
-				"budgets": "Bütçeler"
+				"budgets": "Bütçeler",
+				"backup": "Yedekleme"
 			}
 		},
 		"totp": {

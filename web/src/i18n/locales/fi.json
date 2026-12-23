@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Muisti, jota käytetään {{count}} compose-säiliössä",
 			"aggregateMemoryUsed_other": "Muisti, jota käytetään {{count}} compose-säiliössä",
 			"aggregateMemoryLimit_one": "Korkein {{count}} compose-säiliön ilmoittama muistiraja",
-			"aggregateMemoryLimit_other": "Korkein {{count}} compose-säiliön ilmoittama muistiraja"
+			"aggregateMemoryLimit_other": "Korkein {{count}} compose-säiliön ilmoittama muistiraja",
+			"dbVersion": "PostgreSQL-palvelimen versio {{version}}"
 		},
 		"githubRepo": "GitHub-repositorio",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Kopioi allekirjoitus",
 			"signatureCopied": "Allekirjoitus kopioitu leikepöydälle",
 			"signatureCopyFailed": "Allekirjoituksen kopiointi epäonnistui: {{message}}",
-			"totalSize": "Kaikkien varmuuskopioiden yhteiskoko: {{size}}"
+			"totalSize": "Kaikkien varmuuskopioiden yhteiskoko: {{size}}",
+			"serverVersion": "Tietokantapalvelin: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Mikään tämän levykuvan PostgreSQL-asiakasohjelma ei toimi PostgreSQL {{server}} -palvelimen kanssa. Saatavilla olevat asiakasohjelmat: {{clients}}.",
+				"noClientInstalled": "Tähän levykuvaan ei ole asennettu PostgreSQL-asiakastyökaluja, joten PostgreSQL {{server}} -palvelinta ei voi varmuuskopioida eikä palauttaa.",
+				"serverVersionUnknown": "PostgreSQL-palvelimen versiota ei voitu lukea, joten asiakasohjelmaa ei valittu. Saatavilla olevat asiakasohjelmat: {{clients}}.",
+				"serverVersionUnknownNoClient": "PostgreSQL-palvelimen versiota ei voitu lukea, eikä tähän levykuvaan ole asennettu PostgreSQL-asiakastyökaluja.",
+				"newerPostgresKnown": "Tämä varmuuskopio on tehty uudemmalla PostgreSQL:llä (arkistomuoto {{archive}}), eikä sitä voi palauttaa PostgreSQL {{server}} -palvelimeen.",
+				"newerPostgresUnknown": "Tämä varmuuskopio on tehty uudemmalla PostgreSQL:llä (arkistomuoto {{archive}}) kuin mitä tälle palvelimelle valittu asiakasohjelma pystyy lukemaan."
+			}
 		},
 		"appearance": {
 			"title": "Ulkoasu",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Budjettivaroitus (80 % käytetty)",
 				"budget_exceeded": "Budjetti ylitetty (pyynnöt hylätty)",
 				"quota_status_lost": "Palveluntarjoajan kiintiölukema menetetty (ei tilausta tai avain hylätty)",
-				"quota_status_restored": "Palveluntarjoajan kiintiölukema palautui"
+				"quota_status_restored": "Palveluntarjoajan kiintiölukema palautui",
+				"backup_failed": "Varmuuskopiointi epäonnistui"
 			},
 			"events": {
 				"all": "Valitse kaikki",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Korkea käytettävyys",
 				"quota": "Kiintiö",
 				"security": "Turvallisuus",
-				"budgets": "Budjetit"
+				"budgets": "Budjetit",
+				"backup": "Varmuuskopiointi"
 			}
 		},
 		"totp": {

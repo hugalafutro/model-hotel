@@ -11,6 +11,7 @@ import { Toggle } from "../../components/Toggle";
 import { useToast } from "../../context/ToastContext";
 import { formatBytes, formatDateTimeShort } from "../../utils/format";
 import { BackupEnableConfirm } from "./BackupEnableConfirm";
+import { backupErrorMessage } from "./backupError";
 import { BACKUP_KEYS, SETTING_DEFAULTS } from "./defaults";
 import { useBackupActions } from "./useBackupActions";
 
@@ -55,6 +56,7 @@ export function DatabaseBackupSettings({
 		downloadBackup,
 		backups,
 		isLoading,
+		serverVersion,
 	} = useBackupActions();
 
 	return (
@@ -82,6 +84,11 @@ export function DatabaseBackupSettings({
 						}}
 					/>
 				</p>
+				{serverVersion && (
+					<p className="ui-hint" data-testid="backup-server-version">
+						{t("settings.backup.serverVersion", { version: serverVersion })}
+					</p>
+				)}
 
 				{/* Periodic backup */}
 				<SettingsGroup title={t("settings.backup.rotation.title")}>
@@ -300,7 +307,8 @@ export function DatabaseBackupSettings({
 							} catch (err) {
 								toast(
 									t("settings.backup.restoreFailed", {
-										message: (err as Error).message,
+										message:
+											backupErrorMessage(err, t) ?? (err as Error).message,
 									}),
 									"error",
 								);

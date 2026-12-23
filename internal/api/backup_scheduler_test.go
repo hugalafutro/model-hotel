@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hugalafutro/model-hotel/internal/events"
 	"github.com/hugalafutro/model-hotel/internal/logtest"
 )
 
@@ -205,9 +205,30 @@ func TestScheduledBackupWait(t *testing.T) {
 	if got := h.scheduledBackupWait(interval, now); got != 0 {
 		t.Errorf("future mtime: wait = %v, want 0", got)
 	}
-	h.backupDir = filepath.Join(dir, "missing")
+	// With a recorded attempt the future stamp still counts for nothing, but
+	// the attempt anchors the interval: a failing dump retries once per
+	// interval instead of on every re-check.
+	h.lastScheduledAttempt = now.Add(-20 * time.Minute)
+	if got := h.scheduledBackupWait(interval, now); got < 39*time.Minute || got > 41*time.Minute {
+		t.Errorf("future mtime with an attempt: wait = %v, want about 40m", got)
+	}
+	h.lastScheduledAttempt = time.Time{}
+
+	// A directory that cannot be listed reads as due on first start, and is
+	// anchored by the attempt once one is recorded.
+	h.backupDir = filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(h.backupDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.listBackupFiles(); err == nil {
+		t.Fatal("listing a regular file as the backup dir succeeded; the case needs a listing error")
+	}
 	if got := h.scheduledBackupWait(interval, now); got != 0 {
-		t.Errorf("missing dir: wait = %v, want 0", got)
+		t.Errorf("listing error, no attempt: wait = %v, want 0", got)
+	}
+	h.lastScheduledAttempt = now.Add(-20 * time.Minute)
+	if got := h.scheduledBackupWait(interval, now); got < 39*time.Minute || got > 41*time.Minute {
+		t.Errorf("listing error with an attempt: wait = %v, want about 40m", got)
 	}
 }
 
@@ -223,9 +244,9 @@ func TestSchedulerTick(t *testing.T) {
 	}
 	dir := t.TempDir()
 	h := NewBackupHandler("postgres://x", dir, &mockAdminAuth{}, ss)
-	// No pg_dump on PATH, so a due cycle fails fast and writes nothing; the
-	// dump itself is covered by the runScheduledBackup tests.
-	t.Setenv("PATH", dir)
+	// The server URL cannot be reached, so a due cycle fails fast at client
+	// selection and writes nothing; the dump itself is covered by the
+	// runScheduledBackup tests.
 	count := func() int {
 		t.Helper()
 		entries, err := os.ReadDir(dir)
@@ -323,12 +344,40 @@ func TestRunDump_RenameFailureKeepsPartial(t *testing.T) {
 	}
 }
 
-func TestRunScheduledBackup_PgDumpNotFound(t *testing.T) {
-	h := NewBackupHandler("postgres://x", t.TempDir(), &mockAdminAuth{}, nil)
-	// runScheduledBackup should return without error when pg_dump is not found.
-	// This tests the exec.LookPath failure path.
-	h.runScheduledBackup(context.Background())
-	// No panic = success.
+// TestRunDump_FailureRemovesPartial pins that a pg_dump that wrote part of its
+// file and then failed, or was cancelled mid-dump, leaves neither the partial
+// nor a final dump behind.
+func TestRunDump_FailureRemovesPartial(t *testing.T) {
+	writeFile := "for a in \"$@\"; do case \"$a\" in --file=*) echo data > \"${a#--file=}\";; esac; done\n"
+	for name, tc := range map[string]struct {
+		tail    string
+		timeout time.Duration
+	}{
+		"exit 1": {tail: "exit 1\n", timeout: time.Minute},
+		// exec, so the context's kill reaches the sleeping process itself.
+		"cancelled mid-dump": {tail: "exec sleep 30\n", timeout: 300 * time.Millisecond},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			h := NewBackupHandler("postgres://x", dir, &mockAdminAuth{}, nil)
+			mock := filepath.Join(dir, "pg_dump")
+			if err := os.WriteFile(mock, []byte("#!/bin/sh\n"+writeFile+tc.tail), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			final := filepath.Join(dir, "backup_20260101_000000_0001_auto.dump")
+			ctx, cancel := context.WithTimeout(context.Background(), tc.timeout)
+			defer cancel()
+
+			if _, err := h.runDump(ctx, mock, final, scheduledDumpCompression); err == nil {
+				t.Fatal("runDump succeeded, want an error")
+			}
+			for _, p := range []string{final, final + backupPartialSuffix} {
+				if _, err := os.Stat(p); !os.IsNotExist(err) {
+					t.Errorf("%s left behind (stat err %v)", filepath.Base(p), err)
+				}
+			}
+		})
+	}
 }
 
 func TestRunScheduledBackup_LockAlreadyHeld(t *testing.T) {
@@ -574,19 +623,9 @@ func TestStartScheduler_RestartAfterStop(t *testing.T) {
 // one due and dumps it, the loop then asks for the next sleep, and cancelling
 // the context during it ends the goroutine with the stopped line.
 func TestStartScheduler_LoopTicksUntilCancelled(t *testing.T) {
-	pgDumpDir := t.TempDir()
-	mockScript := `#!/bin/bash
-for arg in "$@"; do
-	if [[ "$arg" == --file=* ]]; then
-		echo "mock backup data" > "${arg#--file=}"
-	fi
-done
-`
-	if err := os.WriteFile(filepath.Join(pgDumpDir, "pg_dump"), []byte(mockScript), 0o755); err != nil {
-		t.Fatal(err)
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
-	t.Setenv("PATH", pgDumpDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
 	const interval = time.Hour
 	backupDir := t.TempDir()
 	// A fixed name: one generated now could match the dump the test triggers
@@ -630,7 +669,7 @@ done
 			return defaultValue
 		},
 	}
-	h := NewBackupHandler("postgres://user:pass@localhost/db", backupDir, &mockAdminAuth{}, ss)
+	h := NewBackupHandler(apiTestDBURL, backupDir, &mockAdminAuth{}, ss)
 	asks := make(chan time.Duration, 16)
 	fire := make(chan time.Time)
 	h.after = func(d time.Duration) <-chan time.Time {
@@ -657,6 +696,9 @@ done
 	}
 	if n := ticks.Load(); n != 0 {
 		t.Fatalf("the scheduler ticked %d time(s) before the start-up wait passed", n)
+	}
+	if !logs.Has("backup: PostgreSQL client chosen") {
+		t.Error("expected the scheduler to log the client chosen for the server at start-up")
 	}
 	fire <- time.Now()
 
@@ -713,8 +755,8 @@ done
 	if len(dumped) != 1 {
 		t.Fatalf("expected exactly one new scheduled dump, got %v", dumped)
 	}
-	if data, err := os.ReadFile(filepath.Join(backupDir, dumped[0])); err != nil || string(data) != "mock backup data\n" {
-		t.Errorf("dump %s holds %q (err %v), want the mock pg_dump output", dumped[0], data, err)
+	if info, err := os.Stat(filepath.Join(backupDir, dumped[0])); err != nil || info.Size() == 0 {
+		t.Errorf("dump %s is empty or unreadable (err %v)", dumped[0], err)
 	}
 }
 
@@ -747,19 +789,33 @@ func TestSchedulerTick_IntervalFloorEnforced(t *testing.T) {
 }
 
 // TestRunScheduledBackup_PgDumpFailed tests the pg_dump failure path in
-// runScheduledBackup when pg_dump is available but the connection fails.
+// runScheduledBackup: a client fits the server, but the backup directory is
+// read-only so pg_dump cannot write its file. The failure is published as
+// backup.failed with origin auto.
 func TestRunScheduledBackup_PgDumpFailed(t *testing.T) {
-	if _, err := exec.LookPath("pg_dump"); err != nil {
-		t.Fatal("pg_dump not installed, skipping pg_dump failure test")
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
 
 	dir := t.TempDir()
-	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", dir, &mockAdminAuth{}, nil)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	h := NewBackupHandler(apiTestDBURL, dir, &mockAdminAuth{}, nil)
+	sub := events.Subscribe()
+	t.Cleanup(func() { events.Unsubscribe(sub) })
 
 	// runScheduledBackup should return without panic after pg_dump fails.
 	h.runScheduledBackup(context.Background())
 
-	// Verify no backup file was created (pg_dump failed, partial file removed)
+	ev := waitForEvent(t, sub, "backup.failed")
+	if ev.Message != "Scheduled backup failed: pg_dump failed - check server logs for details" || ev.Metadata["origin"] != "auto" {
+		t.Errorf("backup.failed = %+v", ev)
+	}
+
+	// No file lands in the read-only directory. Partial cleanup after a dump
+	// that wrote and then failed is TestRunDump_FailureRemovesPartial.
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("failed to read backup dir: %v", err)
@@ -769,22 +825,6 @@ func TestRunScheduledBackup_PgDumpFailed(t *testing.T) {
 			t.Errorf("expected no dump or partial files after pg_dump failure, found %q", e.Name())
 		}
 	}
-}
-
-// TestRunScheduledBackup_StatError tests the os.Stat failure path after a
-// successful pg_dump (L1163-1166). Since we cannot easily cause pg_dump to
-// succeed but stat to fail, we verify the function handles pg_dump failure
-// gracefully (the stat path is inherently unreachable without a real DB).
-func TestRunScheduledBackup_StatPathUnreachableWithoutDB(t *testing.T) {
-	// When pg_dump fails, the partial file is removed (L1158) and the function
-	// returns early. The stat error path (L1164-1167) can only be reached when
-	// pg_dump succeeds but the output file is gone by the time stat runs.
-	// This is a race condition that's extremely unlikely in practice. The
-	// existing integration test with a real DB covers the happy path including stat.
-	dir := t.TempDir()
-	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", dir, &mockAdminAuth{}, nil)
-	h.runScheduledBackup(context.Background())
-	// No panic = success
 }
 
 // TestRunScheduledBackup_ListBackupFilesError tests that runScheduledBackup
@@ -797,55 +837,63 @@ func TestRunScheduledBackup_ListBackupFilesError(t *testing.T) {
 	}
 	h := NewBackupHandler("postgres://x", filePath, &mockAdminAuth{}, nil)
 	// This should not panic even though listBackupFiles would fail
-	// (pg_dump not found on PATH exits earlier)
+	// (creating the backup directory fails first)
 	h.runScheduledBackup(context.Background())
 }
 
 // ---------------------------------------------------------------------------
-// StartScheduler: timer-fire path when enabled with mock pg_dump
+// runScheduledBackup: early exits
 // ---------------------------------------------------------------------------
 
-// TestRunScheduledBackup_ContextExpiredDuringDump verifies that
-// runScheduledBackup respects context cancellation during the pg_dump
-// command execution. Uses an already-expired context.
-func TestRunScheduledBackup_ContextExpiredDuringDump(t *testing.T) {
-	if _, err := exec.LookPath("pg_dump"); err != nil {
-		t.Fatal("pg_dump not installed")
-	}
-
-	dir := t.TempDir()
-	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", dir, &mockAdminAuth{}, nil)
-
-	// Use an already-expired context
+// TestRunScheduledBackup_RotationWithExistingBackups runs a scheduled backup
+// against an unreachable server with an old scheduled backup present: no
+// client can be chosen, so it stops at client selection, publishes
+// backup.failed with origin auto, and never reaches rotation.
+// A scheduled backup cut short by shutdown (the scheduler's context ended) is
+// a restart, not a failed backup: it must not raise the backup.failed alert.
+func TestRunScheduledBackup_ShutdownPublishesNoFailure(t *testing.T) {
+	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", t.TempDir(), &mockAdminAuth{}, nil)
+	sub := events.Subscribe()
+	t.Cleanup(func() { events.Unsubscribe(sub) })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	// Should not panic; pg_dump may fail due to cancelled context or bad URL
 	h.runScheduledBackup(ctx)
+
+	// Publish is synchronous into the buffered channel, so anything the run
+	// published is already here.
+	for {
+		select {
+		case ev := <-sub:
+			if ev.Type == "backup.failed" {
+				t.Fatalf("shutdown published backup.failed: %+v", ev)
+			}
+		default:
+			return
+		}
+	}
 }
 
-// TestRunScheduledBackup_StatErrorAfterSuccessfulDump tests the os.Stat
-// failure path in runScheduledBackup (L1163-1166). We simulate this by
-// creating a mock pg_dump that writes to a different location than expected.
 func TestRunScheduledBackup_RotationWithExistingBackups(t *testing.T) {
-	if _, err := exec.LookPath("pg_dump"); err != nil {
-		t.Fatal("pg_dump not installed")
-	}
-
 	dir := t.TempDir()
-
-	// Create an old backup file to test rotation after a new backup
-	oldName := fmt.Sprintf("backup_%s_001.dump", time.Now().AddDate(0, 0, -1).Format("20060102_150405"))
+	// Old enough that rotation would prune it.
+	oldName := "backup_20240101_120000_001_auto.dump"
 	if err := os.WriteFile(filepath.Join(dir, oldName), []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
 	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", dir, &mockAdminAuth{}, nil)
+	sub := events.Subscribe()
+	t.Cleanup(func() { events.Unsubscribe(sub) })
 
-	// pg_dump will fail (invalid DB URL), but the function should not panic.
-	// The rotation logic would run only after a successful dump, which won't
-	// happen here. This test verifies the error path exits cleanly.
 	h.runScheduledBackup(context.Background())
+
+	ev := waitForEvent(t, sub, "backup.failed")
+	if ev.Metadata["origin"] != "auto" || !strings.Contains(ev.Message, "cannot read the PostgreSQL server version") {
+		t.Errorf("backup.failed = %+v, want the no-usable-client failure with origin auto", ev)
+	}
+	if _, err := os.Stat(filepath.Join(dir, oldName)); err != nil {
+		t.Errorf("old scheduled backup was pruned after a failed dump: %v", err)
+	}
 }
 
 // TestRunScheduledBackup_PgDumpSuccessIntegration tests the happy path of
@@ -889,39 +937,17 @@ func TestRunScheduledBackup_PgDumpSuccessIntegration(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Tests for runScheduledBackup with mock pg_dump (stat + rotation coverage)
+// Tests for runScheduledBackup against the test database (stat + rotation)
 // ---------------------------------------------------------------------------
 
-// TestRunScheduledBackup_MockPgDump_SuccessAndRotation tests the runScheduledBackup
-// success path (stat + event + rotation) using a mock pg_dump script that creates
-// a valid backup file. This covers the code paths after pg_dump succeeds:
-// os.Stat, events.Publish, and the rotation logic.
-func TestRunScheduledBackup_MockPgDump_SuccessAndRotation(t *testing.T) {
-	tmpDir := t.TempDir()
-	mockPgDump := filepath.Join(tmpDir, "pg_dump")
-
-	// Create a mock pg_dump script that creates a backup file at the --file= path
-	// and exits successfully.
-	mockScript := `#!/bin/bash
-OUTPUT_FILE=""
-for arg in "$@"; do
-	if [[ "$arg" == --file=* ]]; then
-		OUTPUT_FILE="${arg#--file=}"
-	fi
-done
-if [ -n "$OUTPUT_FILE" ]; then
-	echo "mock backup data" > "$OUTPUT_FILE"
-fi
-exit 0
-`
-	if err := os.WriteFile(mockPgDump, []byte(mockScript), 0o755); err != nil {
-		t.Fatalf("failed to write mock pg_dump: %v", err)
+// TestRunScheduledBackup_DB_SuccessAndRotation tests the runScheduledBackup
+// success path (stat + event + rotation) with a real dump of the test
+// database. This covers the code paths after pg_dump succeeds: os.Stat, the
+// backup.created event (and no backup.failed), and the rotation logic.
+func TestRunScheduledBackup_DB_SuccessAndRotation(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
-
-	// Temporarily prepend the mock dir to PATH
-	originalPath := os.Getenv("PATH")
-	defer os.Setenv("PATH", originalPath)
-	os.Setenv("PATH", tmpDir+":"+originalPath)
 
 	backupDir := t.TempDir()
 	ss := &mockSettingsStore{
@@ -939,7 +965,7 @@ exit 0
 			}
 		},
 	}
-	h := NewBackupHandler("postgres://user:pass@localhost/db", backupDir, &mockAdminAuth{}, ss)
+	h := NewBackupHandler(apiTestDBURL, backupDir, &mockAdminAuth{}, ss)
 
 	// Create some old scheduler backup files that should be pruned by rotation
 	// ("_auto" marks them as scheduler-created; manual backups are never pruned).
@@ -948,9 +974,32 @@ exit 0
 		t.Fatal(err)
 	}
 
-	// Run the scheduled backup - mock pg_dump will succeed, stat will pass,
+	sub := events.Subscribe()
+	t.Cleanup(func() { events.Unsubscribe(sub) })
+
+	// Run the scheduled backup - pg_dump will succeed, stat will pass,
 	// and rotation will run.
 	h.runScheduledBackup(context.Background())
+
+	// Publish is synchronous, so every event of the run is already buffered.
+	created := false
+drain:
+	for {
+		select {
+		case ev := <-sub:
+			switch ev.Type {
+			case "backup.failed":
+				t.Errorf("successful backup published backup.failed: %+v", ev)
+			case "backup.created":
+				created = true
+			}
+		default:
+			break drain
+		}
+	}
+	if !created {
+		t.Error("successful backup published no backup.created")
+	}
 
 	// Verify a new backup file was created
 	entries, err := os.ReadDir(backupDir)
@@ -970,7 +1019,7 @@ exit 0
 		}
 	}
 	if !newBackupFound {
-		t.Error("expected a new backup file to be created by mock pg_dump")
+		t.Error("expected a new backup file to be created by pg_dump")
 	}
 
 	// The old backup (20240101) may or may not have been pruned depending on
@@ -988,38 +1037,17 @@ exit 0
 	}
 }
 
-// TestRunScheduledBackup_MockPgDump_StatErrorAfterFileDeleted tests the os.Stat
-// error path in runScheduledBackup (L1163-1166). We use a mock pg_dump that creates
-// the file, then we arrange for the file to be deleted before stat runs. Since we
-// can't reliably inject a race, we instead verify the file-based mock pg_dump flow
-// works correctly when the output file exists.
-func TestRunScheduledBackup_MockPgDump_StatAfterSuccessfulDump(t *testing.T) {
-	tmpDir := t.TempDir()
-	mockPgDump := filepath.Join(tmpDir, "pg_dump")
-
-	// Mock pg_dump that creates a backup file
-	mockScript := `#!/bin/bash
-OUTPUT_FILE=""
-for arg in "$@"; do
-	if [[ "$arg" == --file=* ]]; then
-		OUTPUT_FILE="${arg#--file=}"
-	fi
-done
-if [ -n "$OUTPUT_FILE" ]; then
-	echo "mock pg_dump output" > "$OUTPUT_FILE"
-fi
-exit 0
-`
-	if err := os.WriteFile(mockPgDump, []byte(mockScript), 0o755); err != nil {
-		t.Fatalf("failed to write mock pg_dump: %v", err)
+// TestRunScheduledBackup_DB_StatAfterSuccessfulDump covers the os.Stat after a
+// dump in runScheduledBackup. The file cannot reliably be deleted between the
+// dump and the stat, so this verifies the flow works when the output file
+// exists.
+func TestRunScheduledBackup_DB_StatAfterSuccessfulDump(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
 
-	originalPath := os.Getenv("PATH")
-	defer os.Setenv("PATH", originalPath)
-	os.Setenv("PATH", tmpDir+":"+originalPath)
-
 	backupDir := t.TempDir()
-	h := NewBackupHandler("postgres://user:pass@localhost/db", backupDir, &mockAdminAuth{}, nil)
+	h := NewBackupHandler(apiTestDBURL, backupDir, &mockAdminAuth{}, nil)
 
 	// This should succeed (pg_dump succeeds, stat succeeds, rotation finds no files to prune)
 	h.runScheduledBackup(context.Background())
@@ -1110,33 +1138,13 @@ func TestStartScheduler_PanicResetsCancelForRestart(t *testing.T) {
 // runScheduledBackup: rotation with existing prune-eligible files
 // ---------------------------------------------------------------------------
 
-// TestRunScheduledBackup_MockPgDump_RotationPrunesOldFiles tests that after a
+// TestRunScheduledBackup_DB_RotationPrunesOldFiles tests that after a
 // successful backup, the rotation logic prunes old backup files that fall
-// outside the retention settings. This uses a mock pg_dump to avoid needing
-// a real database.
-func TestRunScheduledBackup_MockPgDump_RotationPrunesOldFiles(t *testing.T) {
-	tmpDir := t.TempDir()
-	mockPgDump := filepath.Join(tmpDir, "pg_dump")
-
-	mockScript := `#!/bin/bash
-OUTPUT_FILE=""
-for arg in "$@"; do
-	if [[ "$arg" == --file=* ]]; then
-		OUTPUT_FILE="${arg#--file=}"
-	fi
-done
-if [ -n "$OUTPUT_FILE" ]; then
-	echo "mock backup" > "$OUTPUT_FILE"
-fi
-exit 0
-`
-	if err := os.WriteFile(mockPgDump, []byte(mockScript), 0o755); err != nil {
-		t.Fatalf("failed to write mock pg_dump: %v", err)
+// outside the retention settings.
+func TestRunScheduledBackup_DB_RotationPrunesOldFiles(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
-
-	originalPath := os.Getenv("PATH")
-	defer os.Setenv("PATH", originalPath)
-	os.Setenv("PATH", tmpDir+":"+originalPath)
 
 	backupDir := t.TempDir()
 
@@ -1167,7 +1175,7 @@ exit 0
 			}
 		},
 	}
-	h := NewBackupHandler("postgres://user@localhost/db", backupDir, &mockAdminAuth{}, ss)
+	h := NewBackupHandler(apiTestDBURL, backupDir, &mockAdminAuth{}, ss)
 
 	h.runScheduledBackup(context.Background())
 
@@ -1209,32 +1217,13 @@ exit 0
 // runScheduledBackup: validateBackupFilename returns empty for rotation prune
 // ---------------------------------------------------------------------------
 
-// TestRunScheduledBackup_MockPgDump_RotationSkipsInvalidFilenames tests that
+// TestRunScheduledBackup_DB_RotationSkipsInvalidFilenames tests that
 // when the rotation logic encounters a backup file that fails validation
 // (validateBackupFilename returns ""), the prune loop skips it gracefully.
-func TestRunScheduledBackup_MockPgDump_RotationSkipsInvalidFilenames(t *testing.T) {
-	tmpDir := t.TempDir()
-	mockPgDump := filepath.Join(tmpDir, "pg_dump")
-
-	mockScript := `#!/bin/bash
-OUTPUT_FILE=""
-for arg in "$@"; do
-	if [[ "$arg" == --file=* ]]; then
-		OUTPUT_FILE="${arg#--file=}"
-	fi
-done
-if [ -n "$OUTPUT_FILE" ]; then
-	echo "mock backup" > "$OUTPUT_FILE"
-fi
-exit 0
-`
-	if err := os.WriteFile(mockPgDump, []byte(mockScript), 0o755); err != nil {
-		t.Fatalf("failed to write mock pg_dump: %v", err)
+func TestRunScheduledBackup_DB_RotationSkipsInvalidFilenames(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
-
-	originalPath := os.Getenv("PATH")
-	defer os.Setenv("PATH", originalPath)
-	os.Setenv("PATH", tmpDir+":"+originalPath)
 
 	backupDir := t.TempDir()
 
@@ -1253,7 +1242,7 @@ exit 0
 			}
 		},
 	}
-	h := NewBackupHandler("postgres://user@localhost/db", backupDir, &mockAdminAuth{}, ss)
+	h := NewBackupHandler(apiTestDBURL, backupDir, &mockAdminAuth{}, ss)
 
 	// Create an old scheduler backup with a valid filename (classified as prune)
 	oldName := "backup_20230101_120000_001_auto.dump"
@@ -1261,7 +1250,7 @@ exit 0
 		t.Fatal(err)
 	}
 
-	// Run scheduled backup - the mock pg_dump succeeds and rotation runs
+	// Run scheduled backup - pg_dump succeeds and rotation runs
 	h.runScheduledBackup(context.Background())
 
 	// The old file should be pruned (deleted from disk)

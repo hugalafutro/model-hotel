@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "{{count}} 個の compose コンテナ全体で使用中のメモリ",
 			"aggregateMemoryUsed_other": "{{count}} 個の compose コンテナ全体で使用中のメモリ",
 			"aggregateMemoryLimit_one": "{{count}} 個の compose コンテナから報告された最大メモリ上限",
-			"aggregateMemoryLimit_other": "{{count}} 個の compose コンテナから報告された最大メモリ上限"
+			"aggregateMemoryLimit_other": "{{count}} 個の compose コンテナから報告された最大メモリ上限",
+			"dbVersion": "PostgreSQL サーバーのバージョン {{version}}"
 		},
 		"githubRepo": "GitHubリポジトリ",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "署名をコピー",
 			"signatureCopied": "署名をクリップボードにコピーしました",
 			"signatureCopyFailed": "署名をコピーできませんでした: {{message}}",
-			"totalSize": "すべてのバックアップの合計サイズ: {{size}}"
+			"totalSize": "すべてのバックアップの合計サイズ: {{size}}",
+			"serverVersion": "データベースサーバー: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "このイメージには PostgreSQL {{server}} サーバーに対応できる PostgreSQL クライアントがありません。利用可能なクライアント: {{clients}}。",
+				"noClientInstalled": "このイメージには PostgreSQL クライアントツールがインストールされていないため、PostgreSQL {{server}} サーバーのバックアップも復元もできません。",
+				"serverVersionUnknown": "PostgreSQL サーバーのバージョンを読み取れなかったため、クライアントは選択されませんでした。利用可能なクライアント: {{clients}}。",
+				"serverVersionUnknownNoClient": "PostgreSQL サーバーのバージョンを読み取れず、このイメージには PostgreSQL クライアントツールもインストールされていません。",
+				"newerPostgresKnown": "このバックアップは新しい PostgreSQL (アーカイブ形式 {{archive}}) で作成されたため、PostgreSQL {{server}} サーバーには復元できません。",
+				"newerPostgresUnknown": "このバックアップは、このサーバー用に選択されたクライアントが読み取れるものより新しい PostgreSQL (アーカイブ形式 {{archive}}) で作成されています。"
+			}
 		},
 		"appearance": {
 			"title": "外観",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "予算警告（80% 消費）",
 				"budget_exceeded": "予算超過（リクエスト拒否）",
 				"quota_status_lost": "プロバイダーのクォータ読み取りが失われました（プランなしまたはキー拒否）",
-				"quota_status_restored": "プロバイダーのクォータ読み取りが復帰しました"
+				"quota_status_restored": "プロバイダーのクォータ読み取りが復帰しました",
+				"backup_failed": "バックアップに失敗しました"
 			},
 			"events": {
 				"all": "すべて選択",
@@ -2301,7 +2312,8 @@
 				"high_availability": "高可用性",
 				"quota": "クォータ",
 				"security": "セキュリティ",
-				"budgets": "予算"
+				"budgets": "予算",
+				"backup": "バックアップ"
 			}
 		},
 		"totp": {

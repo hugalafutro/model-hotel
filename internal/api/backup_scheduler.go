@@ -79,6 +79,7 @@ func (h *BackupHandler) StartScheduler(ctx context.Context) <-chan struct{} {
 			}
 		}()
 		h.removeStalePartials()
+		h.logPgClientChoice(schedCtx)
 		// Initial delay to let the server fully start
 		select {
 		case <-schedCtx.Done():
@@ -132,31 +133,30 @@ func (h *BackupHandler) schedulerTick(ctx context.Context) time.Duration {
 // the next scheduled backup is due, judged by the newest scheduler-written
 // dump in the backup directory, or zero when one is due now. Manual and Front
 // Desk backups do not count: they are the operator's, and a scheduled backup
-// is due on its own clock regardless. An unreadable directory reads as due.
+// is due on its own clock regardless. The scheduler's last attempt anchors the
+// interval too, so a dump that keeps failing is retried (and alerted) once per
+// interval. With no attempt yet, an unreadable directory reads as due.
 func (h *BackupHandler) scheduledBackupWait(interval time.Duration, now time.Time) time.Duration {
-	backups, err := h.listBackupFiles()
-	if err != nil {
-		return 0
-	}
-	// Newest first, so the first scheduled entry is the anchor; the last
-	// attempt counts too, so a dump that fails is retried on the interval.
 	newest := h.lastScheduledAttempt
-	for _, b := range backups {
-		if b.Origin == "scheduled" {
-			if b.modTime.After(newest) {
+	// An unreadable directory leaves only the attempt as the anchor.
+	if backups, err := h.listBackupFiles(); err == nil {
+		// Newest first, so the first scheduled entry is the file anchor.
+		for _, b := range backups {
+			if b.Origin != "scheduled" {
+				continue
+			}
+			// A dump stamped in the future (a clock step, a copied volume) is
+			// no anchor at all: trusting it would park the scheduler for as
+			// long as the stamp is ahead, so only the attempt counts.
+			if b.modTime.After(now) {
+				debuglog.Warn("backup: newest scheduled backup is stamped in the future, ignoring it as the interval anchor", "stamp", b.modTime.Format(time.RFC3339))
+			} else if b.modTime.After(newest) {
 				newest = b.modTime
 			}
 			break
 		}
 	}
-	if newest.IsZero() {
-		return 0
-	}
-	// A dump stamped in the future (a clock step, a copied volume) is no
-	// anchor at all: trusting it would park the scheduler for as long as the
-	// stamp is ahead, so it counts as due instead.
-	if newest.After(now) {
-		debuglog.Warn("backup: newest scheduled backup is stamped in the future, treating a backup as due", "stamp", newest.Format(time.RFC3339))
+	if newest.IsZero() || newest.After(now) {
 		return 0
 	}
 	return max(newest.Add(interval).Sub(now), 0)

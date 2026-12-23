@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/hugalafutro/model-hotel/internal/events"
 )
 
 func setupBackupRouter(t *testing.T) (chi.Router, string) {
@@ -290,10 +292,8 @@ func TestBackupHandler_DeleteBackup_NotFound(t *testing.T) {
 	}
 }
 
-// The "pg_dump missing -> 412" path is covered deterministically by
-// TestCreateBackup_NoPgDump_ManipulatedPATH (empty PATH), so the
-// earlier environment-conditional duplicates that skipped when pg_dump happened
-// to be installed were removed: a test must pass or fail, never skip.
+// The "no usable client -> 412" path is covered deterministically by
+// TestCreateBackup_NoUsableClient_CodedBody (unreachable server, empty PATH).
 
 // TestCreateBackup_Success_Integration tests that CreateBackup returns 200 with JSON response
 // when pg_dump is available and database is accessible.
@@ -345,19 +345,34 @@ func TestCreateBackup_Success_Integration(t *testing.T) {
 	}
 }
 
+// TestBackupHandler_CreateBackup_PgDumpFailed reaches pg_dump with a usable
+// client and lets it fail: the backup directory is read-only, so pg_dump cannot
+// write its file. The client gets the generic 500 and backup.failed carries the
+// same client-safe reason.
 func TestBackupHandler_CreateBackup_PgDumpFailed(t *testing.T) {
-	if _, err := exec.LookPath("pg_dump"); err != nil {
-		t.Fatal("pg_dump not installed, skipping pg_dump failure test")
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
 	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	h := NewBackupHandler(apiTestDBURL, dir, &mockAdminAuth{}, nil)
+	r := chi.NewRouter()
+	h.Register(r)
+	sub := events.Subscribe()
+	t.Cleanup(func() { events.Unsubscribe(sub) })
 
-	r, _ := setupBackupRouter(t)
-
-	req := httptest.NewRequest("POST", "/backups", http.NoBody)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/backups", http.NoBody))
 
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("expected 500, got %d: %s", w.Code, w.Body.String())
+	}
+	ev := waitForEvent(t, sub, "backup.failed")
+	if ev.Message != "Backup failed: pg_dump failed - check server logs for details" || ev.Metadata["origin"] != "manual" {
+		t.Errorf("backup.failed = %+v", ev)
 	}
 }
 
@@ -845,23 +860,68 @@ func TestNewBackupHandler_PathHandling(t *testing.T) {
 	}
 }
 
-// TestCreateBackup_NoPgDump_ManipulatedPATH empties PATH so pg_dump cannot be
-// found: the handler answers 412 with the install hint. The package's tests run
-// sequentially, so t.Setenv is safe here.
-func TestCreateBackup_NoPgDump_ManipulatedPATH(t *testing.T) {
+// TestCreateBackup_NoUsableClient_CodedBody points the handler at a server
+// that cannot be reached, so no client can be chosen: the handler answers the
+// coded 412 the dashboard routes on, and the failure is published as
+// backup.failed. PATH is emptied too, which leaves only the versioned client
+// directories (none on a dev host, client 16 on an Ubuntu runner).
+func TestCreateBackup_NoUsableClient_CodedBody(t *testing.T) {
 	t.Setenv("PATH", "")
 	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", t.TempDir(), &mockAdminAuth{}, nil)
 	r := chi.NewRouter()
 	h.Register(r)
+	sub := events.Subscribe()
+	t.Cleanup(func() { events.Unsubscribe(sub) })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/backups", http.NoBody))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/backups?origin=frontdesk", http.NoBody))
 
 	if w.Code != http.StatusPreconditionFailed {
 		t.Fatalf("expected 412, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), errPgDumpMissing.Error()) {
-		t.Fatalf("expected %q, got: %s", errPgDumpMissing.Error(), w.Body.String())
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q, want JSON", ct)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body is not JSON: %v: %s", err, w.Body.String())
+	}
+	if body["code"] != codeBackupNoUsableClient {
+		t.Errorf("code = %v, want %s", body["code"], codeBackupNoUsableClient)
+	}
+	if body["server_major"] != float64(0) {
+		t.Errorf("server_major = %v, want 0 for an unreadable server version", body["server_major"])
+	}
+	if _, ok := body["client_majors"].([]any); !ok {
+		t.Errorf("client_majors = %#v, want a JSON array", body["client_majors"])
+	}
+	if msg, _ := body["error"].(string); !strings.Contains(msg, "cannot read the PostgreSQL server version") {
+		t.Errorf("error = %q, want the unreadable-server sentence", msg)
+	}
+
+	ev := waitForEvent(t, sub, "backup.failed")
+	if ev.Severity != "error" || ev.Source != "backup" || ev.Metadata["origin"] != backupOriginFrontDesk {
+		t.Errorf("backup.failed = %+v, want an error from backup with origin frontdesk", ev)
+	}
+	if !strings.HasPrefix(ev.Message, "Front Desk backup failed: cannot read the PostgreSQL server version") {
+		t.Errorf("backup.failed message = %q", ev.Message)
+	}
+}
+
+// waitForEvent reads sub until an event of type typ arrives.
+func waitForEvent(t *testing.T, sub chan events.Event, typ string) events.Event {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case ev := <-sub:
+			if ev.Type == typ {
+				return ev
+			}
+		case <-deadline:
+			t.Fatalf("no %s event published", typ)
+			return events.Event{}
+		}
 	}
 }
 
@@ -963,31 +1023,22 @@ exit 0
 	if err := os.WriteFile(mockPgDump, []byte(mockScript), 0o755); err != nil {
 		t.Fatalf("failed to write mock pg_dump: %v", err)
 	}
-
-	// Temporarily modify PATH so exec.LookPath finds our mock first
-	originalPath := os.Getenv("PATH")
-	defer os.Setenv("PATH", originalPath)
-	os.Setenv("PATH", tmpDir+":"+originalPath)
+	// runDump takes the pg_dump createDump resolved, so the mock is handed in
+	// directly: the command line is what this pins, not client selection.
+	dump := func(t *testing.T, databaseURL string) {
+		t.Helper()
+		h := NewBackupHandler(databaseURL, t.TempDir(), &mockAdminAuth{}, nil)
+		if output, err := h.runDump(context.Background(), mockPgDump, filepath.Join(h.backupDir, "backup_test.dump"), requestDumpCompression); err != nil {
+			t.Fatalf("runDump: %v (%s)", err, output)
+		}
+	}
 
 	// Test case 1: DATABASE_URL with password
 	t.Run("with_password", func(t *testing.T) {
 		// Clear capture file
 		os.WriteFile(captureFile, []byte{}, 0o644)
 
-		backupDir := t.TempDir()
-		databaseURL := "postgresql://user:secret@localhost:5432/dbname"
-		h := NewBackupHandler(databaseURL, backupDir, &mockAdminAuth{}, nil)
-		r := chi.NewRouter()
-		h.Register(r)
-
-		req := httptest.NewRequest("POST", "/backups", http.NoBody)
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-
-		// The mock script always succeeds, so we expect 201 Created
-		if w.Code != http.StatusCreated {
-			t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-		}
+		dump(t, "postgresql://user:secret@localhost:5432/dbname")
 
 		// Read the capture file
 		captured, err := os.ReadFile(captureFile)
@@ -1031,26 +1082,7 @@ exit 0
 		// Clear capture file
 		os.WriteFile(captureFile, []byte{}, 0o644)
 
-		backupDir := t.TempDir()
-		databaseURL := "postgresql://user@localhost:5432/dbname"
-		h := NewBackupHandler(databaseURL, backupDir, &mockAdminAuth{}, nil)
-		r := chi.NewRouter()
-		r.Use(func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				next.ServeHTTP(w, r)
-			})
-		})
-		h.Register(r)
-
-		req := httptest.NewRequest("POST", "/backups", http.NoBody)
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-
-		// The mock script always succeeds
-		if w.Code != http.StatusCreated {
-			t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-		}
+		dump(t, "postgresql://user@localhost:5432/dbname")
 
 		// Read the capture file
 		captured, err := os.ReadFile(captureFile)

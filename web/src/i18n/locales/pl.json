@@ -255,7 +255,8 @@
 			"aggregateMemoryLimit_one": "Najwyższy limit pamięci zgłoszony przez {{count}} kontener compose",
 			"aggregateMemoryLimit_few": "Najwyższy limit pamięci zgłoszony przez {{count}} kontenery compose",
 			"aggregateMemoryLimit_many": "Najwyższy limit pamięci zgłoszony przez {{count}} kontenerów compose",
-			"aggregateMemoryLimit_other": "Najwyższy limit pamięci zgłoszony przez {{count}} kontenera compose"
+			"aggregateMemoryLimit_other": "Najwyższy limit pamięci zgłoszony przez {{count}} kontenera compose",
+			"dbVersion": "Wersja serwera PostgreSQL {{version}}"
 		},
 		"githubRepo": "Repozytorium GitHub",
 		"readOnly": {
@@ -2081,7 +2082,16 @@
 			"copySignature": "Kopiuj podpis",
 			"signatureCopied": "Podpis skopiowany do schowka",
 			"signatureCopyFailed": "Nie udało się skopiować podpisu: {{message}}",
-			"totalSize": "Łączny rozmiar wszystkich kopii zapasowych: {{size}}"
+			"totalSize": "Łączny rozmiar wszystkich kopii zapasowych: {{size}}",
+			"serverVersion": "Serwer bazy danych: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Żaden klient PostgreSQL w tym obrazie nie może współpracować z serwerem PostgreSQL {{server}}. Dostępni klienci: {{clients}}.",
+				"noClientInstalled": "W tym obrazie nie zainstalowano narzędzi klienckich PostgreSQL, więc nie można wykonać kopii zapasowej ani przywrócić serwera PostgreSQL {{server}}.",
+				"serverVersionUnknown": "Nie udało się odczytać wersji serwera PostgreSQL, więc nie wybrano żadnego klienta. Dostępni klienci: {{clients}}.",
+				"serverVersionUnknownNoClient": "Nie udało się odczytać wersji serwera PostgreSQL, a w tym obrazie nie zainstalowano narzędzi klienckich PostgreSQL.",
+				"newerPostgresKnown": "Ta kopia zapasowa została utworzona przez nowszy PostgreSQL (format archiwum {{archive}}) i nie można jej przywrócić na serwer PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Ta kopia zapasowa została utworzona przez nowszy PostgreSQL (format archiwum {{archive}}), niż potrafi odczytać klient wybrany dla tego serwera."
+			}
 		},
 		"appearance": {
 			"title": "Wygląd",
@@ -2274,7 +2284,8 @@
 				"budget_warning": "Ostrzeżenie o budżecie (wydano 80%)",
 				"budget_exceeded": "Budżet przekroczony (żądania odrzucone)",
 				"quota_status_lost": "Odczyt limitu dostawcy utracony (brak planu lub klucz odrzucony)",
-				"quota_status_restored": "Odczyt limitu dostawcy przywrócony"
+				"quota_status_restored": "Odczyt limitu dostawcy przywrócony",
+				"backup_failed": "Kopia zapasowa nie powiodła się"
 			},
 			"events": {
 				"all": "Zaznacz wszystko",
@@ -2431,7 +2442,8 @@
 				"high_availability": "Wysoka dostępność",
 				"quota": "Limit",
 				"security": "Bezpieczeństwo",
-				"budgets": "Budżety"
+				"budgets": "Budżety",
+				"backup": "Kopie zapasowe"
 			}
 		},
 		"totp": {

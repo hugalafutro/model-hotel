@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Geheue wat oor {{count}} compose-houer gebruik word",
 			"aggregateMemoryUsed_other": "Geheue wat oor {{count}} compose-houers gebruik word",
 			"aggregateMemoryLimit_one": "Hoogste geheuegrens wat deur {{count}} compose-houer gerapporteer is",
-			"aggregateMemoryLimit_other": "Hoogste geheuegrens wat deur {{count}} compose-houers gerapporteer is"
+			"aggregateMemoryLimit_other": "Hoogste geheuegrens wat deur {{count}} compose-houers gerapporteer is",
+			"dbVersion": "PostgreSQL-bedienerweergawe {{version}}"
 		},
 		"githubRepo": "GitHub-bewaarplek",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Kopieer handtekening",
 			"signatureCopied": "Handtekening na knipbord gekopieer",
 			"signatureCopyFailed": "Kon nie handtekening kopieer nie: {{message}}",
-			"totalSize": "Totale grootte van alle rugsteune: {{size}}"
+			"totalSize": "Totale grootte van alle rugsteune: {{size}}",
+			"serverVersion": "Databasisbediener: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Geen PostgreSQL-kliënt in hierdie beeld kan met die PostgreSQL {{server}}-bediener werk nie. Beskikbare kliënte: {{clients}}.",
+				"noClientInstalled": "Geen PostgreSQL-kliëntgereedskap is in hierdie beeld geïnstalleer nie, dus kan die PostgreSQL {{server}}-bediener nie gerugsteun of herstel word nie.",
+				"serverVersionUnknown": "Die PostgreSQL-bedienerweergawe kon nie gelees word nie, dus is geen kliënt gekies nie. Beskikbare kliënte: {{clients}}.",
+				"serverVersionUnknownNoClient": "Die PostgreSQL-bedienerweergawe kon nie gelees word nie, en geen PostgreSQL-kliëntgereedskap is in hierdie beeld geïnstalleer nie.",
+				"newerPostgresKnown": "Hierdie rugsteun is deur 'n nuwer PostgreSQL gemaak (argiefformaat {{archive}}) en kan nie in die PostgreSQL {{server}}-bediener herstel word nie.",
+				"newerPostgresUnknown": "Hierdie rugsteun is deur 'n nuwer PostgreSQL gemaak (argiefformaat {{archive}}) as wat die kliënt wat vir hierdie bediener gekies is, kan lees."
+			}
 		},
 		"appearance": {
 			"title": "Uiterlike voorkoms",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Begrotingswaarskuwing (80% bestee)",
 				"budget_exceeded": "Begroting oorskry (versoeke geweier)",
 				"quota_status_lost": "Verskaffer se kwotalesing verlore (geen plan of sleutel verwerp)",
-				"quota_status_restored": "Verskaffer se kwotalesing herstel"
+				"quota_status_restored": "Verskaffer se kwotalesing herstel",
+				"backup_failed": "Rugsteun misluk"
 			},
 			"events": {
 				"all": "Kies alles",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Hoë beskikbaarheid",
 				"quota": "Kwota",
 				"security": "Sekuriteit",
-				"budgets": "Begrotings"
+				"budgets": "Begrotings",
+				"backup": "Rugsteun"
 			}
 		},
 		"totp": {

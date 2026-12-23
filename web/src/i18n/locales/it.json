@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Memoria usata su {{count}} container compose",
 			"aggregateMemoryLimit_one": "Limite di memoria più alto segnalato da {{count}} container compose",
 			"aggregateMemoryLimit_many": "Limite di memoria più alto segnalato da {{count}} container compose",
-			"aggregateMemoryLimit_other": "Limite di memoria più alto segnalato da {{count}} container compose"
+			"aggregateMemoryLimit_other": "Limite di memoria più alto segnalato da {{count}} container compose",
+			"dbVersion": "Versione del server PostgreSQL {{version}}"
 		},
 		"githubRepo": "Repository GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Copia firma",
 			"signatureCopied": "Firma copiata negli appunti",
 			"signatureCopyFailed": "Impossibile copiare la firma: {{message}}",
-			"totalSize": "Dimensione totale di tutti i backup: {{size}}"
+			"totalSize": "Dimensione totale di tutti i backup: {{size}}",
+			"serverVersion": "Server del database: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Nessun client PostgreSQL in questa immagine può funzionare con il server PostgreSQL {{server}}. Client disponibili: {{clients}}.",
+				"noClientInstalled": "In questa immagine non sono installati strumenti client PostgreSQL, quindi non è possibile eseguire il backup né il ripristino del server PostgreSQL {{server}}.",
+				"serverVersionUnknown": "Non è stato possibile leggere la versione del server PostgreSQL, quindi non è stato scelto alcun client. Client disponibili: {{clients}}.",
+				"serverVersionUnknownNoClient": "Non è stato possibile leggere la versione del server PostgreSQL e in questa immagine non sono installati strumenti client PostgreSQL.",
+				"newerPostgresKnown": "Questo backup è stato creato da un PostgreSQL più recente (formato archivio {{archive}}) e non può essere ripristinato nel server PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Questo backup è stato creato da un PostgreSQL più recente (formato archivio {{archive}}) di quello che il client scelto per questo server può leggere."
+			}
 		},
 		"appearance": {
 			"title": "Aspetto",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Avviso budget (80% speso)",
 				"budget_exceeded": "Budget superato (richieste rifiutate)",
 				"quota_status_lost": "Lettura della quota del provider persa (nessun piano o chiave rifiutata)",
-				"quota_status_restored": "Lettura della quota del provider ripristinata"
+				"quota_status_restored": "Lettura della quota del provider ripristinata",
+				"backup_failed": "Backup non riuscito"
 			},
 			"events": {
 				"all": "Seleziona tutto",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Alta disponibilità",
 				"quota": "Quota",
 				"security": "Sicurezza",
-				"budgets": "Budget"
+				"budgets": "Budget",
+				"backup": "Copie di backup"
 			}
 		},
 		"totp": {

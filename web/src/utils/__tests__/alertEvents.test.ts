@@ -52,3 +52,34 @@ describe("groupByCategory", () => {
 		expect(groupByCategory([])).toEqual([]);
 	});
 });
+
+describe("backup alert labels", () => {
+	// Every locale ships the new event and category, so the picker never
+	// falls back to the raw type or the server's English category name.
+	const locales = import.meta.glob<{ default: Record<string, unknown> }>(
+		"../../i18n/locales/*.json",
+		{ eager: true },
+	);
+
+	it.each(Object.keys(locales))(
+		"%s labels backup.failed and Backup",
+		(path) => {
+			const alerts = (locales[path].default.settings as Record<string, unknown>)
+				.alerts as {
+				event: Record<string, string>;
+				category: Record<string, string>;
+			};
+			const fromLocale = (key: string, options: { defaultValue: string }) => {
+				const [, , group, slug] = key.split(".");
+				const table = group === "event" ? alerts.event : alerts.category;
+				return table[slug] ?? options.defaultValue;
+			};
+			expect(alerts.event.backup_failed).toBeTruthy();
+			expect(alerts.category.backup).toBeTruthy();
+			expect(eventLabel(fromLocale, "backup.failed")).toBe(
+				alerts.event.backup_failed,
+			);
+			expect(categoryLabel(fromLocale, "Backup")).toBe(alerts.category.backup);
+		},
+	);
+});
