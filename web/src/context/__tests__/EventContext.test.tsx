@@ -761,6 +761,34 @@ describe("EventContext backup.failed toasts", () => {
 		).toBeInTheDocument();
 	});
 
+	it("drops a held manual failure when the provider unmounts", async () => {
+		const queryClient = new QueryClient();
+		const refuse = inFlightCreate(queryClient);
+		serveEvents([failedBackupEvent("manual"), marker]);
+		// The toast provider outlives the event provider, so a toast raised
+		// after the unmount would still show.
+		const tree = (events: boolean) => (
+			<QueryClientProvider client={queryClient}>
+				<ToastProvider>
+					{events && (
+						<EventProvider>
+							<div />
+						</EventProvider>
+					)}
+				</ToastProvider>
+			</QueryClientProvider>
+		);
+		const { rerender } = render(tree(true));
+		await screen.findByText(marker.message);
+		expect(queryClient.getMutationCache().hasListeners()).toBe(true);
+
+		rerender(tree(false));
+
+		expect(queryClient.getMutationCache().hasListeners()).toBe(false);
+		await act(() => refuse(new ApiError("status 409", 409)));
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+	});
+
 	it("toasts another operator's manual failure after this tab's own call failed", async () => {
 		const queryClient = new QueryClient();
 		createMutation(queryClient, { status: 500, operationId: "op-1" });
