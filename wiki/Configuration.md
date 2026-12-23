@@ -212,7 +212,7 @@ one-line row here and their full treatment there. This table is also the referen
 | `alert_enabled` | bool string | `false` | Master switch for outbound alerting. See [Alerting](Alerting). | `true`, `false` |
 | `alert_apprise_api_url` | URL | (empty) | Base URL of the apprise-api container, validated against SSRF. See [Alerting](Alerting). | `http://apprise:8000` |
 | `alert_apprise_targets` | string | (empty) | Notification destination URLs. Encrypted at rest and masked on read. See [Alerting](Alerting). | Apprise URLs |
-| `alert_events` | string | the 11 default-on events: `circuit_breaker.open,circuit_breaker.closed,failover.sync_error,fleet.conflict,quota.schema_drift,model.auto_disabled_gone,provider.scheduled_disable,budget.warning,budget.exceeded,quota.status_lost,quota.status_restored` | CSV of the event types that fire an alert. See [Alerting](Alerting#choosing-which-events-fire). | event-type CSV |
+| `alert_events` | string | the 12 default-on events: `circuit_breaker.open,circuit_breaker.closed,failover.sync_error,fleet.conflict,quota.schema_drift,model.auto_disabled_gone,provider.scheduled_disable,budget.warning,budget.exceeded,quota.status_lost,quota.status_restored,backup.failed` | CSV of the event types that fire an alert. See [Alerting](Alerting#choosing-which-events-fire). | event-type CSV |
 | `oidc_enabled` | bool string | `false` | Enable OpenID Connect single sign-on. See [Security](Security#single-sign-on-openid-connect). | `true`, `false` |
 | `oidc_issuer_url` | URL | (empty) | OIDC discovery base URL, validated against SSRF. See [Security](Security#single-sign-on-openid-connect). | issuer URL |
 | `oidc_client_id` | string | (empty) | OAuth client id. See [Security](Security#single-sign-on-openid-connect). | client id |

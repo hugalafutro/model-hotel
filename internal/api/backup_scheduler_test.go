@@ -845,10 +845,6 @@ func TestRunScheduledBackup_ListBackupFilesError(t *testing.T) {
 // runScheduledBackup: early exits
 // ---------------------------------------------------------------------------
 
-// TestRunScheduledBackup_RotationWithExistingBackups runs a scheduled backup
-// against an unreachable server with an old scheduled backup present: no
-// client can be chosen, so it stops at client selection, publishes
-// backup.failed with origin auto, and never reaches rotation.
 // A scheduled backup cut short by shutdown (the scheduler's context ended) is
 // a restart, not a failed backup: it must not raise the backup.failed alert.
 func TestRunScheduledBackup_ShutdownPublishesNoFailure(t *testing.T) {
@@ -874,6 +870,10 @@ func TestRunScheduledBackup_ShutdownPublishesNoFailure(t *testing.T) {
 	}
 }
 
+// TestRunScheduledBackup_RotationWithExistingBackups runs a scheduled backup
+// against an unreachable server with an old scheduled backup present: no
+// client can be chosen, so it stops at client selection, publishes
+// backup.failed with origin auto, and never reaches rotation.
 func TestRunScheduledBackup_RotationWithExistingBackups(t *testing.T) {
 	dir := t.TempDir()
 	// Old enough that rotation would prune it.

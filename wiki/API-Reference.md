@@ -1499,7 +1499,7 @@ Creates a PostgreSQL backup using `pg_dump` (custom format, zstd-compressed: lev
 **Error Responses:**
 - `409 Conflict` - Backup already in progress
 - `412 Precondition Failed` - No client tools fit this server's PostgreSQL version, or none are installed, or the server's version could not be read (`backup_no_usable_client`, see below)
-- `500 Internal Server Error` - Backup failed
+- `500 Internal Server Error` - Backup failed (`backup_failed`)
 
 The `412` body is JSON:
 
@@ -1508,11 +1508,14 @@ The `412` body is JSON:
   "code": "backup_no_usable_client",
   "error": "No usable PostgreSQL client tools for this server's version.",
   "server_major": 19,
-  "client_majors": [16, 18]
+  "client_majors": [16, 18],
+  "operation_id": "K7GNQ5XJ2MWB4TZPLA3RDVHY6S"
 }
 ```
 
 `server_major` is `0` when the server's version could not be read, and `client_majors` is empty when no client tools are installed at all. The `error` text above is illustrative; route on `code`.
+
+The `500` body is JSON too: `{"code": "backup_failed", "error": "...", "operation_id": "..."}`. In both bodies `operation_id` equals the `operation_id` in the metadata of the `backup.failed` event this call raised, so a client that also reads the event stream can tell its own failure from another caller's.
 
 #### GET `/api/backups/{filename}`
 
@@ -1978,7 +1981,7 @@ data: {"type":"discovery.complete","severity":"success","message":"Discovery com
 | `request.discovery.provider_starting` | `info` | Starting discovery for a provider |
 | `request.discovery.provider_completed` | `info` | Discovery finished for a provider |
 | `backup.created` | `success` | Database backup created (manual or scheduled) |
-| `backup.failed` | `error` | A backup failed (manual, scheduled or started by Front Desk). Metadata: `origin` (`manual`, `auto` or `frontdesk`) |
+| `backup.failed` | `error` | A backup failed (manual, scheduled or started by Front Desk). Metadata: `origin` (`manual`, `auto` or `frontdesk`) and, for a backup started through the API, `operation_id` (also in that call's error body) |
 | `backup.deleted` | `info` | Backup deleted |
 | `backup.pruned` | `info` | Backup pruned by rotation |
 | `backup.restored` | `success` | Database restored from a backup |

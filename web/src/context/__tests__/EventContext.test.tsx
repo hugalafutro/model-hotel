@@ -620,13 +620,20 @@ describe("SSE connection and event handling", () => {
 });
 
 describe("EventContext backup.failed toasts", () => {
-	function failedBackupEvent(origin: string): ServerEvent {
+	// A manual failure names its operation; a scheduled one has none.
+	function failedBackupEvent(
+		origin: string,
+		operationId = "op-1",
+	): ServerEvent {
 		return {
 			id: `evt-failed-${origin}`,
 			type: "backup.failed",
 			severity: "error",
 			message: `Backup failed: ${origin} disk full`,
-			metadata: { origin },
+			metadata:
+				origin === "manual"
+					? { origin, operation_id: operationId }
+					: { origin },
 			timestamp: new Date().toISOString(),
 		};
 	}
@@ -652,14 +659,23 @@ describe("EventContext backup.failed toasts", () => {
 		);
 	}
 
-	// Leaves a "Create backup" call in the cache, sent at submittedAt, that the
-	// server refused with the given HTTP status.
-	function failedCreateMutation(
+	// Leaves a "Create backup" call in the cache: one the server refused with
+	// the given HTTP status and operation, or one still in flight.
+	function createMutation(
 		queryClient: QueryClient,
-		submittedAt: number,
-		status = 412,
+		outcome: { status: number; operationId?: string } | "pending",
 	) {
-		const error = new ApiError(`status ${status}`, status);
+		const error =
+			outcome === "pending"
+				? null
+				: new ApiError(
+						`status ${outcome.status}`,
+						outcome.status,
+						"backup_failed",
+						outcome.operationId
+							? { operation_id: outcome.operationId }
+							: undefined,
+					);
 		queryClient.getMutationCache().build(
 			queryClient,
 			{ mutationKey: backupCreateMutationKey },
@@ -667,12 +683,12 @@ describe("EventContext backup.failed toasts", () => {
 				context: undefined,
 				data: undefined,
 				error,
-				failureCount: 1,
+				failureCount: error ? 1 : 0,
 				failureReason: error,
 				isPaused: false,
-				status: "error",
+				status: error ? "error" : "pending",
 				variables: undefined,
-				submittedAt,
+				submittedAt: Date.now(),
 			},
 		);
 	}
@@ -681,7 +697,7 @@ describe("EventContext backup.failed toasts", () => {
 		"skips a manual failure this tab's own create call already reports (%i)",
 		async (status) => {
 			const queryClient = new QueryClient();
-			failedCreateMutation(queryClient, Date.now(), status);
+			createMutation(queryClient, { status, operationId: "op-1" });
 			serveEvents([failedBackupEvent("manual"), marker]);
 
 			renderWithEventProvider(<div />, queryClient);
@@ -691,10 +707,34 @@ describe("EventContext backup.failed toasts", () => {
 		},
 	);
 
+	it("skips a manual failure that arrives while this tab's own call is in flight", async () => {
+		const queryClient = new QueryClient();
+		createMutation(queryClient, "pending");
+		serveEvents([failedBackupEvent("manual"), marker]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		await screen.findByText(marker.message);
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+	});
+
+	it("toasts another operator's manual failure after this tab's own call failed", async () => {
+		const queryClient = new QueryClient();
+		createMutation(queryClient, { status: 500, operationId: "op-1" });
+		serveEvents([failedBackupEvent("manual", "op-2")]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		expect(
+			await screen.findByText("Backup failed: manual disk full"),
+		).toBeInTheDocument();
+	});
+
 	it("toasts a manual failure when this tab's own call was refused as already running", async () => {
 		const queryClient = new QueryClient();
-		// A 409 ran no dump, so the failure belongs to the backup that was running.
-		failedCreateMutation(queryClient, Date.now(), 409);
+		// A 409 ran no dump and names no operation, so the failure belongs to
+		// the backup that was running.
+		createMutation(queryClient, { status: 409 });
 		serveEvents([failedBackupEvent("manual")]);
 
 		renderWithEventProvider(<div />, queryClient);
@@ -714,21 +754,9 @@ describe("EventContext backup.failed toasts", () => {
 		).toBeInTheDocument();
 	});
 
-	it("toasts a manual failure when this tab's own call failed long ago", async () => {
-		const queryClient = new QueryClient();
-		failedCreateMutation(queryClient, Date.now() - 5 * 60_000);
-		serveEvents([failedBackupEvent("manual")]);
-
-		renderWithEventProvider(<div />, queryClient);
-
-		expect(
-			await screen.findByText("Backup failed: manual disk full"),
-		).toBeInTheDocument();
-	});
-
 	it("toasts a scheduled failure even while a create call has failed", async () => {
 		const queryClient = new QueryClient();
-		failedCreateMutation(queryClient, Date.now());
+		createMutation(queryClient, { status: 500, operationId: "op-1" });
 		serveEvents([failedBackupEvent("auto")]);
 
 		renderWithEventProvider(<div />, queryClient);

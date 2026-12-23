@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -175,18 +176,27 @@ func (h *BackupHandler) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	// A dedicated budget, detached from the chi request timeout (~60s). The
 	// request itself still waits for the dump, which is why this path takes
 	// the cheaper compression level: see buildDumpCommand.
-	entry, err := h.createDump(context.Background(), origin, requestDumpCompression, "Database backup created")
+	//
+	// operationID ties a failure's reply to its backup.failed event, so the
+	// dashboard tab that made the call can tell its own failure from another
+	// operator's.
+	operationID := rand.Text()
+	entry, err := h.createDump(context.Background(), origin, requestDumpCompression, "Database backup created", operationID)
 	if err != nil {
 		var cerr *pgClientError
 		if errors.As(err, &cerr) {
-			writeNoUsableClient(w, cerr)
+			writeNoUsableClient(w, cerr, operationID)
 			return
 		}
 		// createDump has already logged the underlying cause with the detail
 		// (pg_dump output, connection URLs) that must not leave the server, so
 		// this writes the client-safe message without respondError's second
 		// log line for the 500s.
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeJSONStatus(w, http.StatusInternalServerError, backupFailedBody{
+			Code:        codeBackupFailed,
+			Error:       err.Error(),
+			OperationID: operationID,
+		})
 		return
 	}
 
@@ -201,15 +211,19 @@ func (h *BackupHandler) CreateBackup(w http.ResponseWriter, r *http.Request) {
 // log), and returned with a message safe to hand a client. A dump cut short
 // because ctx itself ended (the process is shutting down) publishes nothing:
 // that is a restart, not a failed backup.
-func (h *BackupHandler) createDump(ctx context.Context, origin, compression, eventPrefix string) (entry backupEntry, err error) {
+func (h *BackupHandler) createDump(ctx context.Context, origin, compression, eventPrefix, operationID string) (entry backupEntry, err error) {
 	defer func() {
 		if err != nil && ctx.Err() == nil {
+			metadata := map[string]any{"origin": origin}
+			if operationID != "" {
+				metadata["operation_id"] = operationID
+			}
 			events.Publish(events.Event{
 				Type:     "backup.failed",
 				Severity: "error",
 				Source:   "backup",
 				Message:  backupFailedPrefix(origin) + ": " + err.Error(),
-				Metadata: map[string]any{"origin": origin},
+				Metadata: metadata,
 			})
 		}
 	}()

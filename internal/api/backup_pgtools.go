@@ -245,28 +245,41 @@ func (h *BackupHandler) logPgClientChoice(ctx context.Context) {
 		"server_major", client.serverMajor, "client_major", client.major, "pg_dump", client.pgDump)
 }
 
-// Response codes for the two client-version failures, read by the dashboard.
+// Response codes for a failed backup or restore, read by the dashboard.
 const (
 	codeBackupNoUsableClient = "backup_no_usable_client"
 	codeBackupNewerPostgres  = "backup_newer_postgres"
+	codeBackupFailed         = "backup_failed"
 )
 
 // backupNoClientBody is the 412 body for a failed client selection.
+// OperationID is set on a backup, where the same value rides the
+// backup.failed event, and absent on a restore.
 type backupNoClientBody struct {
 	Code         string `json:"code"`
 	Error        string `json:"error"`
 	ServerMajor  int    `json:"server_major"`
 	ClientMajors []int  `json:"client_majors"`
+	OperationID  string `json:"operation_id,omitempty"`
 }
 
 // writeNoUsableClient answers a failed client selection with its coded 412.
-func writeNoUsableClient(w http.ResponseWriter, cerr *pgClientError) {
+func writeNoUsableClient(w http.ResponseWriter, cerr *pgClientError, operationID string) {
 	writeJSONStatus(w, http.StatusPreconditionFailed, backupNoClientBody{
 		Code:         codeBackupNoUsableClient,
 		Error:        cerr.Error(),
 		ServerMajor:  cerr.ServerMajor,
 		ClientMajors: cerr.ClientMajors,
+		OperationID:  operationID,
 	})
+}
+
+// backupFailedBody is the 500 body for a backup that failed after a client
+// was chosen. OperationID matches the backup.failed event's.
+type backupFailedBody struct {
+	Code        string `json:"code"`
+	Error       string `json:"error"`
+	OperationID string `json:"operation_id"`
 }
 
 // pgArchiveMagic opens every pg_dump custom-format archive; the format version
@@ -331,7 +344,7 @@ func (h *BackupHandler) restoreClient(ctx context.Context, w http.ResponseWriter
 	if cerr != nil {
 		debuglog.Error("backup: restore rejected, no usable PostgreSQL client",
 			"server_major", cerr.ServerMajor, "client_majors", cerr.ClientMajors)
-		writeNoUsableClient(w, cerr)
+		writeNoUsableClient(w, cerr, "")
 		return pgClient{}, false
 	}
 	if archiveTooNewForClient(version, client.major) {

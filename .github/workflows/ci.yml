@@ -483,7 +483,7 @@ jobs:
           cp contrib/crowdsec/scenarios/*.yaml         hub/scenarios/hugalafutro/
           cp contrib/crowdsec/collections/*.yaml       hub/collections/hugalafutro/
           rm -rf hub/.tests/model-hotel-*
-          cp -R contrib/crowdsec/tests/model-hotel-*   hub/.tests/
+          cp -r contrib/crowdsec/tests/model-hotel-*   hub/.tests/
 
       # Through the image's own entrypoint and then `docker exec`: it builds
       # /etc/crowdsec on first boot, and `--entrypoint cscli` skips that and

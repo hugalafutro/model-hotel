@@ -12,8 +12,10 @@
 #      code backup_newer_postgres (pg_restore 16 cannot read archive 1.16);
 #   3. restores each backup onto its own stack;
 #   4. restarts the 18 stack and restores the 16-made backup onto it.
-# A successful restore answers 200 and the app exits 0 so its restart policy
-# brings it back on the restored data; every restore here asserts that exit.
+# A successful restore answers 200 and the app exits 0, which in a deployment
+# lets the restart policy bring it back on the restored data. The containers
+# here have no restart policy: every restore asserts that exit, and the script
+# starts the 18 stack again itself before the cross-version restore.
 #
 # Needs docker, curl and jq. Everything it starts carries one unique prefix and
 # is removed on exit.

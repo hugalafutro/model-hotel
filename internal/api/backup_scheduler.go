@@ -208,7 +208,7 @@ func (h *BackupHandler) runScheduledBackup(ctx context.Context) {
 	// Anchors the interval whether or not the dump lands (see the field).
 	h.lastScheduledAttempt = time.Now()
 
-	if _, err := h.createDump(ctx, "auto", scheduledDumpCompression, "Scheduled backup created"); err != nil {
+	if _, err := h.createDump(ctx, "auto", scheduledDumpCompression, "Scheduled backup created", ""); err != nil {
 		debuglog.Error("backup: scheduled backup failed", "error", err)
 		return
 	}

@@ -370,9 +370,21 @@ func TestBackupHandler_CreateBackup_PgDumpFailed(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("expected 500, got %d: %s", w.Code, w.Body.String())
 	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body is not JSON: %v: %s", err, w.Body.String())
+	}
+	if body["code"] != codeBackupFailed || body["error"] != "pg_dump failed - check server logs for details" {
+		t.Errorf("body = %v, want the coded client-safe failure", body)
+	}
 	ev := waitForEvent(t, sub, "backup.failed")
 	if ev.Message != "Backup failed: pg_dump failed - check server logs for details" || ev.Metadata["origin"] != "manual" {
 		t.Errorf("backup.failed = %+v", ev)
+	}
+	// The reply and the event name the same operation, which is how the
+	// calling dashboard tab recognizes its own failure.
+	if id, _ := body["operation_id"].(string); id == "" || ev.Metadata["operation_id"] != id {
+		t.Errorf("operation_id: body %v, event %v, want one non-empty value in both", body["operation_id"], ev.Metadata["operation_id"])
 	}
 }
 
@@ -905,6 +917,9 @@ func TestCreateBackup_NoUsableClient_CodedBody(t *testing.T) {
 	}
 	if !strings.HasPrefix(ev.Message, "Front Desk backup failed: cannot read the PostgreSQL server version") {
 		t.Errorf("backup.failed message = %q", ev.Message)
+	}
+	if id, _ := body["operation_id"].(string); id == "" || ev.Metadata["operation_id"] != id {
+		t.Errorf("operation_id: body %v, event %v, want one non-empty value in both", body["operation_id"], ev.Metadata["operation_id"])
 	}
 }
 
