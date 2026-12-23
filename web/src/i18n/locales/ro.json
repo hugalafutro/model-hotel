@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Memorie folosită în {{count}} de containere compose",
 			"aggregateMemoryLimit_one": "Cea mai mare limită de memorie raportată de {{count}} container compose",
 			"aggregateMemoryLimit_few": "Cea mai mare limită de memorie raportată de {{count}} containere compose",
-			"aggregateMemoryLimit_other": "Cea mai mare limită de memorie raportată de {{count}} de containere compose"
+			"aggregateMemoryLimit_other": "Cea mai mare limită de memorie raportată de {{count}} de containere compose",
+			"dbVersion": "Versiunea serverului PostgreSQL {{version}}"
 		},
 		"githubRepo": "Depozit GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Copiază semnătura",
 			"signatureCopied": "Semnătura a fost copiată în clipboard",
 			"signatureCopyFailed": "Semnătura nu a putut fi copiată: {{message}}",
-			"totalSize": "Dimensiunea totală a tuturor copiilor de rezervă: {{size}}"
+			"totalSize": "Dimensiunea totală a tuturor copiilor de rezervă: {{size}}",
+			"serverVersion": "Server de baze de date: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Niciun client PostgreSQL din această imagine nu poate lucra cu serverul PostgreSQL {{server}}. Clienți disponibili: {{clients}}.",
+				"noClientInstalled": "În această imagine nu sunt instalate instrumente client PostgreSQL, deci serverul PostgreSQL {{server}} nu poate fi salvat sau restaurat.",
+				"serverVersionUnknown": "Versiunea serverului PostgreSQL nu a putut fi citită, deci nu a fost ales niciun client. Clienți disponibili: {{clients}}.",
+				"serverVersionUnknownNoClient": "Versiunea serverului PostgreSQL nu a putut fi citită și în această imagine nu sunt instalate instrumente client PostgreSQL.",
+				"newerPostgresKnown": "Această copie de rezervă a fost creată de un PostgreSQL mai nou (format de arhivă {{archive}}) și nu poate fi restaurată în serverul PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Această copie de rezervă a fost creată de un PostgreSQL mai nou (format de arhivă {{archive}}) decât poate citi clientul ales pentru acest server."
+			}
 		},
 		"appearance": {
 			"title": "Aspectul",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Avertisment buget (80% cheltuit)",
 				"budget_exceeded": "Buget depășit (cereri refuzate)",
 				"quota_status_lost": "Citirea cotei furnizorului pierdută (fără plan sau cheie respinsă)",
-				"quota_status_restored": "Citirea cotei furnizorului restabilită"
+				"quota_status_restored": "Citirea cotei furnizorului restabilită",
+				"backup_failed": "Copia de rezervă a eșuat"
 			},
 			"events": {
 				"all": "Selectați tot",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Disponibilitate ridicată",
 				"quota": "Cotă",
 				"security": "Securitate",
-				"budgets": "Bugete"
+				"budgets": "Bugete",
+				"backup": "Copii de rezervă"
 			}
 		},
 		"totp": {

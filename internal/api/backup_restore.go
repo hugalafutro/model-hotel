@@ -262,6 +262,8 @@ func compareMigrations(dumpMigrations []string) []string {
 // RestoreBackup validates and restores a database backup from an uploaded .dump file.
 // The request must include the admin token in the multipart form for explicit confirmation.
 // Pre-restore validation:
+//  0. The archive header must be a custom-format dump the client chosen for
+//     this server can read (see restoreClient)
 //  1. pg_restore --list validates the dump format and checks for dangerous objects
 //  2. Extracts schema_migrations from the dump and compares against known migrations
 //  3. Rejects dumps from newer versions (unknown migrations)
@@ -286,12 +288,17 @@ func (h *BackupHandler) RestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pgRestorePath, dumpMigrations, ok := validateRestoreDump(w, tmpPath)
+	client, ok := h.restoreClient(r.Context(), w, tmpPath)
 	if !ok {
 		return
 	}
 
-	if !h.runPgRestore(w, pgRestorePath, tmpPath) {
+	dumpMigrations, ok := validateRestoreDump(w, client.pgRestore, tmpPath)
+	if !ok {
+		return
+	}
+
+	if !h.runPgRestore(w, client.pgRestore, tmpPath) {
 		return
 	}
 
@@ -469,15 +476,10 @@ func (h *BackupHandler) verifyUploadedDump(w http.ResponseWriter, remoteAddr str
 // it unless it is a safe, same-or-older model-hotel backup: no dangerous
 // objects, contains schema_migrations, and no migrations newer than this build.
 // It writes the appropriate HTTP error and returns ok=false on rejection;
-// otherwise it returns the dump's migration names.
-func validateRestoreDump(w http.ResponseWriter, tmpPath string) (pgRestorePath string, dumpMigrations []string, ok bool) {
+// otherwise it returns the dump's migration names. pgRestorePath is the
+// pg_restore restoreClient chose, which runPgRestore then runs too.
+func validateRestoreDump(w http.ResponseWriter, pgRestorePath, tmpPath string) (dumpMigrations []string, ok bool) {
 	// Step 1: Validate dump format with pg_restore --list
-	pgRestorePath, err := exec.LookPath("pg_restore")
-	if err != nil {
-		respondError(w, "pg_restore not found - install postgresql-client package", err, http.StatusPreconditionFailed)
-		return "", nil, false
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -489,7 +491,7 @@ func validateRestoreDump(w http.ResponseWriter, tmpPath string) (pgRestorePath s
 
 	if err := listCmd.Run(); err != nil {
 		respondBadRequest(w, "invalid dump file: pg_restore --list failed", err)
-		return "", nil, false
+		return nil, false
 	}
 
 	// Step 2: Check for dangerous objects
@@ -498,7 +500,7 @@ func validateRestoreDump(w http.ResponseWriter, tmpPath string) (pgRestorePath s
 	if len(dangerous) > 0 {
 		debuglog.Warn("backup: restore rejected - dangerous objects in dump", "objects", strings.Join(dangerous, ", "))
 		respondBadRequest(w, fmt.Sprintf("dump contains dangerous objects: %s", strings.Join(dangerous, ", ")), nil)
-		return "", nil, false
+		return nil, false
 	}
 
 	// Step 3: Extract and compare migrations
@@ -506,13 +508,13 @@ func validateRestoreDump(w http.ResponseWriter, tmpPath string) (pgRestorePath s
 	if schemaEntry == 0 {
 		debuglog.Warn("backup: restore rejected - no schema_migrations in dump")
 		respondBadRequest(w, "dump does not contain schema_migrations table - not a model-hotel backup", nil)
-		return "", nil, false
+		return nil, false
 	}
 
-	dumpMigrations, err = extractMigrationNames(pgRestorePath, tmpPath, schemaEntry)
+	dumpMigrations, err := extractMigrationNames(pgRestorePath, tmpPath, schemaEntry)
 	if err != nil {
 		respondError(w, "failed to extract migration info from dump", err, http.StatusInternalServerError)
-		return "", nil, false
+		return nil, false
 	}
 
 	unknownMigrations := compareMigrations(dumpMigrations)
@@ -522,15 +524,15 @@ func validateRestoreDump(w http.ResponseWriter, tmpPath string) (pgRestorePath s
 			"dump is from a newer version (unknown migrations: %s). Downgrade restore is not supported.",
 			strings.Join(unknownMigrations, ", "),
 		), nil)
-		return "", nil, false
+		return nil, false
 	}
 
-	return pgRestorePath, dumpMigrations, true
+	return dumpMigrations, true
 }
 
 // runPgRestore runs pg_restore --clean --if-exists against the configured
 // database, stripping the password from the connection URL onto PGPASSWORD. The
-// pg_restore path is resolved once by validateRestoreDump and threaded in. It
+// pg_restore path is resolved once by restoreClient and threaded in. It
 // writes an HTTP error and returns false if the restore command fails.
 func (h *BackupHandler) runPgRestore(w http.ResponseWriter, pgRestorePath, tmpPath string) bool {
 	restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 10*time.Minute)

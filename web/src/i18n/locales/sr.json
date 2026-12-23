@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Меморија у употреби у {{count}} compose контејнера",
 			"aggregateMemoryLimit_one": "Највише ограничење меморије које је пријавио {{count}} compose контејнер",
 			"aggregateMemoryLimit_few": "Највише ограничење меморије које су пријавила {{count}} compose контејнера",
-			"aggregateMemoryLimit_other": "Највише ограничење меморије које је пријавило {{count}} compose контејнера"
+			"aggregateMemoryLimit_other": "Највише ограничење меморије које је пријавило {{count}} compose контејнера",
+			"dbVersion": "Верзија PostgreSQL сервера {{version}}"
 		},
 		"githubRepo": "GitHub репозиторијум",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Копирај потпис",
 			"signatureCopied": "Потпис је копиран у оставу",
 			"signatureCopyFailed": "Није могуће копирати потпис: {{message}}",
-			"totalSize": "Укупна величина свих резервних копија: {{size}}"
+			"totalSize": "Укупна величина свих резервних копија: {{size}}",
+			"serverVersion": "Сервер базе података: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Ниједан PostgreSQL клијент у овој слици не може да ради са PostgreSQL {{server}} сервером. Доступни клијенти: {{clients}}.",
+				"noClientInstalled": "У овој слици нису инсталирани PostgreSQL клијентски алати, па се за PostgreSQL {{server}} сервер не може направити резервна копија нити се може вратити.",
+				"serverVersionUnknown": "Верзија PostgreSQL сервера није могла да се прочита, па није изабран ниједан клијент. Доступни клијенти: {{clients}}.",
+				"serverVersionUnknownNoClient": "Верзија PostgreSQL сервера није могла да се прочита, а у овој слици нису инсталирани PostgreSQL клијентски алати.",
+				"newerPostgresKnown": "Ову резервну копију је направио новији PostgreSQL (формат архиве {{archive}}) и не може се вратити на PostgreSQL {{server}} сервер.",
+				"newerPostgresUnknown": "Ову резервну копију је направио новији PostgreSQL (формат архиве {{archive}}) него што клијент изабран за овај сервер може да прочита."
+			}
 		},
 		"appearance": {
 			"title": "Изглед",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Упозорење о буџету (потрошено 80%)",
 				"budget_exceeded": "Буџет прекорачен (захтеви одбијени)",
 				"quota_status_lost": "Читање квоте провајдера изгубљено (нема плана или је кључ одбијен)",
-				"quota_status_restored": "Читање квоте провајдера обновљено"
+				"quota_status_restored": "Читање квоте провајдера обновљено",
+				"backup_failed": "Резервно копирање није успело"
 			},
 			"events": {
 				"all": "Изабери све",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Висока доступност",
 				"quota": "Квота",
 				"security": "Безбедност",
-				"budgets": "Буџети"
+				"budgets": "Буџети",
+				"backup": "Резервне копије"
 			}
 		},
 		"totp": {

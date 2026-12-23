@@ -563,13 +563,25 @@ jobs:
       # release path relies on the full suite passing before the build. A
       # rebuild runs none of that, so this is the only thing standing between a
       # broken base-image update and everyone who pulls :latest.
+      # The backup leg exercises the pg_dump/pg_restore pairs inside the image
+      # (a base-image update is exactly what can break them). Its script comes
+      # from the checked-out tag, so it always matches the image it tests; a tag
+      # cut before the script existed has nothing to run.
       - name: Smoke test the rebuilt image
         id: smoke
         if: matrix.triggered == 'true' && matrix.smoke && steps.rescan.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 20
         env:
           IMAGE: ${{ matrix.image }}:rebuild-candidate
-        run: scripts/ci/smoke-test-image.sh "$IMAGE"
+        run: |
+          set -euo pipefail
+          scripts/ci/smoke-test-image.sh "$IMAGE"
+          if [ -f scripts/ci/smoke-backup-image.sh ]; then
+            scripts/ci/smoke-backup-image.sh "$IMAGE"
+          else
+            echo "::notice::this release predates scripts/ci/smoke-backup-image.sh; backup smoke test skipped"
+          fi
 
       # :latest must stay one digest across both registries (the scan job only
       # looks at GHCR, and Docker Hub is what everyone else pulls), so the

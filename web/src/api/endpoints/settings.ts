@@ -141,6 +141,10 @@ export const system = {
 	},
 };
 
+// The mutation key of the dashboard's "Create backup" call. The event stream
+// reads it to tell whether this tab is the one waiting on a manual backup.
+export const backupCreateMutationKey = ["backups", "create"] as const;
+
 export const backups = {
 	list: async (): Promise<BackupEntry[]> => {
 		return fetchJSON<BackupEntry[]>(

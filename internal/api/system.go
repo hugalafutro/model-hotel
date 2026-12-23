@@ -118,6 +118,20 @@ type DBStats struct {
 	TxPerSec          float64 `json:"tx_per_sec"`
 	DeadTuples        int64   `json:"dead_tuples"`
 	LockWaits         int     `json:"lock_waits"`
+	// ServerVersion is the server's "MAJOR.MINOR" (for example "18.7") and
+	// ServerVersionNum its server_version_num (180007); both are omitted when
+	// the server could not be asked.
+	ServerVersion    string `json:"server_version,omitempty"`
+	ServerVersionNum int    `json:"server_version_num,omitempty"`
+}
+
+// formatServerVersion turns a server_version_num (180007) into the
+// "MAJOR.MINOR" form the dashboard shows ("18.7"); zero (unknown) gives "".
+func formatServerVersion(num int) string {
+	if num <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d", num/10000, num%10000)
 }
 
 var (
@@ -399,8 +413,10 @@ func (h *SystemHandler) collect(ctx context.Context, sinceParam string) (*System
 		dbSize = 0
 	}
 
+	// Client backends only: PostgreSQL 18 also lists its I/O workers here, and
+	// every version lists the checkpointer, WAL writer and other auxiliaries.
 	var connCount int
-	err = h.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity`).Scan(&connCount)
+	err = h.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'`).Scan(&connCount)
 	if err != nil {
 		debuglog.Error("system: query failed", "query", "connCount", "error", err)
 		connCount = 0
@@ -468,7 +484,15 @@ func (h *SystemHandler) collect(ctx context.Context, sinceParam string) (*System
 		lockWaits = 0
 	}
 
+	var serverVersionNum int
+	if err := h.pool.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&serverVersionNum); err != nil {
+		debuglog.Error("system: query failed", "query", "serverVersion", "error", err)
+		serverVersionNum = 0
+	}
+
 	stats.DB = DBStats{
+		ServerVersion:     formatServerVersion(serverVersionNum),
+		ServerVersionNum:  serverVersionNum,
 		SizeMB:            float64(dbSize) / 1024 / 1024,
 		Connections:       connCount,
 		CacheHitRatio:     cacheHitRatio,

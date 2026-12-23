@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Hukommelse brugt på tværs af {{count}} compose-container",
 			"aggregateMemoryUsed_other": "Hukommelse brugt på tværs af {{count}} compose-containere",
 			"aggregateMemoryLimit_one": "Højeste hukommelsesgrænse rapporteret af {{count}} compose-container",
-			"aggregateMemoryLimit_other": "Højeste hukommelsesgrænse rapporteret af {{count}} compose-containere"
+			"aggregateMemoryLimit_other": "Højeste hukommelsesgrænse rapporteret af {{count}} compose-containere",
+			"dbVersion": "PostgreSQL-serverversion {{version}}"
 		},
 		"githubRepo": "GitHub-repository",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Kopiér signatur",
 			"signatureCopied": "Signatur kopieret til udklipsholderen",
 			"signatureCopyFailed": "Kunne ikke kopiere signaturen: {{message}}",
-			"totalSize": "Samlet størrelse af alle sikkerhedskopier: {{size}}"
+			"totalSize": "Samlet størrelse af alle sikkerhedskopier: {{size}}",
+			"serverVersion": "Databaseserver: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Ingen PostgreSQL-klient i dette image kan arbejde med PostgreSQL {{server}}-serveren. Tilgængelige klienter: {{clients}}.",
+				"noClientInstalled": "Der er ingen PostgreSQL-klientværktøjer installeret i dette image, så PostgreSQL {{server}}-serveren kan ikke sikkerhedskopieres eller gendannes.",
+				"serverVersionUnknown": "PostgreSQL-serverens version kunne ikke læses, så der blev ikke valgt nogen klient. Tilgængelige klienter: {{clients}}.",
+				"serverVersionUnknownNoClient": "PostgreSQL-serverens version kunne ikke læses, og der er ingen PostgreSQL-klientværktøjer installeret i dette image.",
+				"newerPostgresKnown": "Denne sikkerhedskopi er lavet af en nyere PostgreSQL (arkivformat {{archive}}) og kan ikke gendannes til PostgreSQL {{server}}-serveren.",
+				"newerPostgresUnknown": "Denne sikkerhedskopi er lavet af en nyere PostgreSQL (arkivformat {{archive}}), end klienten valgt til denne server kan læse."
+			}
 		},
 		"appearance": {
 			"title": "Udseende",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Budgetadvarsel (80 % brugt)",
 				"budget_exceeded": "Budget overskredet (forespørgsler afvist)",
 				"quota_status_lost": "Udbyderens kvotaaflæsning mistet (ingen plan eller nøgle afvist)",
-				"quota_status_restored": "Udbyderens kvotaaflæsning gendannet"
+				"quota_status_restored": "Udbyderens kvotaaflæsning gendannet",
+				"backup_failed": "Sikkerhedskopiering mislykkedes"
 			},
 			"events": {
 				"all": "Vælg alt",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Høj tilgængelighed",
 				"quota": "Kvote",
 				"security": "Sikkerhed",
-				"budgets": "Budgetter"
+				"budgets": "Budgetter",
+				"backup": "Sikkerhedskopi"
 			}
 		},
 		"totp": {

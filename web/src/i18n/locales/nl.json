@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Geheugen gebruikt in {{count}} compose-container",
 			"aggregateMemoryUsed_other": "Geheugen gebruikt in {{count}} compose-containers",
 			"aggregateMemoryLimit_one": "Hoogste geheugenlimiet gemeld door {{count}} compose-container",
-			"aggregateMemoryLimit_other": "Hoogste geheugenlimiet gemeld door {{count}} compose-containers"
+			"aggregateMemoryLimit_other": "Hoogste geheugenlimiet gemeld door {{count}} compose-containers",
+			"dbVersion": "Versie van PostgreSQL-server {{version}}"
 		},
 		"githubRepo": "GitHub-repository",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Handtekening kopiëren",
 			"signatureCopied": "Handtekening naar klembord gekopieerd",
 			"signatureCopyFailed": "Kon de handtekening niet kopiëren: {{message}}",
-			"totalSize": "Totale grootte van alle back-ups: {{size}}"
+			"totalSize": "Totale grootte van alle back-ups: {{size}}",
+			"serverVersion": "Databaseserver: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Geen enkele PostgreSQL-client in deze image kan met de PostgreSQL {{server}}-server werken. Beschikbare clients: {{clients}}.",
+				"noClientInstalled": "Er zijn geen PostgreSQL-clienttools in deze image geïnstalleerd, dus de PostgreSQL {{server}}-server kan niet worden geback-upt of hersteld.",
+				"serverVersionUnknown": "De versie van de PostgreSQL-server kon niet worden gelezen, dus er is geen client gekozen. Beschikbare clients: {{clients}}.",
+				"serverVersionUnknownNoClient": "De versie van de PostgreSQL-server kon niet worden gelezen en er zijn geen PostgreSQL-clienttools in deze image geïnstalleerd.",
+				"newerPostgresKnown": "Deze back-up is gemaakt door een nieuwere PostgreSQL (archiefformaat {{archive}}) en kan niet worden hersteld in de PostgreSQL {{server}}-server.",
+				"newerPostgresUnknown": "Deze back-up is gemaakt door een nieuwere PostgreSQL (archiefformaat {{archive}}) dan de client die voor deze server is gekozen kan lezen."
+			}
 		},
 		"appearance": {
 			"title": "Uiterlijk",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Budgetwaarschuwing (80% besteed)",
 				"budget_exceeded": "Budget overschreden (verzoeken geweigerd)",
 				"quota_status_lost": "Quotameting van provider verloren (geen abonnement of sleutel afgewezen)",
-				"quota_status_restored": "Quotameting van provider hersteld"
+				"quota_status_restored": "Quotameting van provider hersteld",
+				"backup_failed": "Back-up mislukt"
 			},
 			"events": {
 				"all": "Alles selecteren",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Hoge beschikbaarheid",
 				"quota": "Quotum",
 				"security": "Beveiliging",
-				"budgets": "Budgetten"
+				"budgets": "Budgetten",
+				"backup": "Back-up"
 			}
 		},
 		"totp": {

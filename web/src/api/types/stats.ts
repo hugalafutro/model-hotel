@@ -87,6 +87,11 @@ export interface SystemStats {
 		tx_per_sec: number;
 		dead_tuples: number;
 		lock_waits: number;
+		// The PostgreSQL server's version as "MAJOR.MINOR" (e.g. "18.7") and as
+		// server_version_num (e.g. 180007). Both absent when the server did not
+		// report one.
+		server_version?: string;
+		server_version_num?: number;
 	};
 	docker: {
 		available: boolean;

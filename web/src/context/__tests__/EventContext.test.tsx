@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { ApiError } from "../../api/client";
+import { backupCreateMutationKey } from "../../api/endpoints/settings";
 import { createSSEStream } from "../../test/helpers";
 import { server } from "../../test/mocks/server";
 import { EventProvider } from "../EventContext";
@@ -614,5 +616,224 @@ describe("SSE connection and event handling", () => {
 		expect(document.cookie).toContain("mh_csrf=");
 
 		vi.unstubAllGlobals();
+	});
+});
+
+describe("EventContext backup.failed toasts", () => {
+	// A manual failure names its operation; a scheduled one has none.
+	function failedBackupEvent(
+		origin: string,
+		operationId = "op-1",
+	): ServerEvent {
+		return {
+			id: `evt-failed-${origin}`,
+			type: "backup.failed",
+			severity: "error",
+			message: `Backup failed: ${origin} disk full`,
+			metadata:
+				origin === "manual"
+					? { origin, operation_id: operationId }
+					: { origin },
+			timestamp: new Date().toISOString(),
+		};
+	}
+
+	// A later event whose toast proves the stream was read past the failure.
+	const marker: ServerEvent = {
+		id: "evt-marker",
+		type: "backup.created",
+		severity: "success",
+		message: "marker backup created",
+		timestamp: new Date().toISOString(),
+	};
+
+	function serveEvents(events: ServerEvent[]) {
+		server.use(
+			http.get("/api/events", () => {
+				const stream = createSSEStream(events, { doneSentinel: null });
+				return new HttpResponse(stream, {
+					status: 200,
+					headers: { "Content-Type": "text/event-stream" },
+				});
+			}),
+		);
+	}
+
+	// Leaves a "Create backup" call in the cache that the server refused with
+	// the given HTTP status and operation.
+	function createMutation(
+		queryClient: QueryClient,
+		outcome: { status: number; operationId?: string },
+	) {
+		const error = new ApiError(
+			`status ${outcome.status}`,
+			outcome.status,
+			"backup_failed",
+			outcome.operationId ? { operation_id: outcome.operationId } : undefined,
+		);
+		queryClient.getMutationCache().build(
+			queryClient,
+			{ mutationKey: backupCreateMutationKey },
+			{
+				context: undefined,
+				data: undefined,
+				error,
+				failureCount: 1,
+				failureReason: error,
+				isPaused: false,
+				status: "error",
+				variables: undefined,
+				submittedAt: Date.now(),
+			},
+		);
+	}
+
+	it.each([412, 500])(
+		"skips a manual failure this tab's own create call already reports (%i)",
+		async (status) => {
+			const queryClient = new QueryClient();
+			createMutation(queryClient, { status, operationId: "op-1" });
+			serveEvents([failedBackupEvent("manual"), marker]);
+
+			renderWithEventProvider(<div />, queryClient);
+
+			await screen.findByText(marker.message);
+			expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+		},
+	);
+
+	// Starts a real "Create backup" call that stays in flight until the
+	// returned function refuses it with the given error.
+	function inFlightCreate(queryClient: QueryClient) {
+		let refuse: (error: ApiError) => void = () => {};
+		const reply = new Promise<never>((_, reject) => {
+			refuse = reject;
+		});
+		const call = queryClient
+			.getMutationCache()
+			.build(queryClient, {
+				mutationKey: backupCreateMutationKey,
+				mutationFn: () => reply,
+			})
+			.execute(undefined)
+			.catch(() => {});
+		return async (error: ApiError) => {
+			refuse(error);
+			await call;
+		};
+	}
+
+	it("skips a manual failure that arrived while this tab's own call was in flight", async () => {
+		const queryClient = new QueryClient();
+		const refuse = inFlightCreate(queryClient);
+		serveEvents([failedBackupEvent("manual"), marker]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		// The failure is held, not toasted, while the call is in flight.
+		await screen.findByText(marker.message);
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+
+		await act(() =>
+			refuse(
+				new ApiError("status 500", 500, "backup_failed", {
+					operation_id: "op-1",
+				}),
+			),
+		);
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+	});
+
+	it("toasts a held manual failure once this tab's own call is refused as already running", async () => {
+		const queryClient = new QueryClient();
+		const refuse = inFlightCreate(queryClient);
+		serveEvents([failedBackupEvent("manual"), marker]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		await screen.findByText(marker.message);
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+
+		// A 409 ran no dump: the held failure is another operator's.
+		await act(() => refuse(new ApiError("status 409", 409)));
+		expect(
+			await screen.findByText("Backup failed: manual disk full"),
+		).toBeInTheDocument();
+	});
+
+	it("drops a held manual failure when the provider unmounts", async () => {
+		const queryClient = new QueryClient();
+		const refuse = inFlightCreate(queryClient);
+		serveEvents([failedBackupEvent("manual"), marker]);
+		// The toast provider outlives the event provider, so a toast raised
+		// after the unmount would still show.
+		const tree = (events: boolean) => (
+			<QueryClientProvider client={queryClient}>
+				<ToastProvider>
+					{events && (
+						<EventProvider>
+							<div />
+						</EventProvider>
+					)}
+				</ToastProvider>
+			</QueryClientProvider>
+		);
+		const { rerender } = render(tree(true));
+		await screen.findByText(marker.message);
+		expect(queryClient.getMutationCache().hasListeners()).toBe(true);
+
+		rerender(tree(false));
+
+		expect(queryClient.getMutationCache().hasListeners()).toBe(false);
+		await act(() => refuse(new ApiError("status 409", 409)));
+		expect(screen.queryByText("Backup failed: manual disk full")).toBeNull();
+	});
+
+	it("toasts another operator's manual failure after this tab's own call failed", async () => {
+		const queryClient = new QueryClient();
+		createMutation(queryClient, { status: 500, operationId: "op-1" });
+		serveEvents([failedBackupEvent("manual", "op-2")]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		expect(
+			await screen.findByText("Backup failed: manual disk full"),
+		).toBeInTheDocument();
+	});
+
+	it("toasts a manual failure when this tab's own call was refused as already running", async () => {
+		const queryClient = new QueryClient();
+		// A 409 ran no dump and names no operation, so the failure belongs to
+		// the backup that was running.
+		createMutation(queryClient, { status: 409 });
+		serveEvents([failedBackupEvent("manual")]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		expect(
+			await screen.findByText("Backup failed: manual disk full"),
+		).toBeInTheDocument();
+	});
+
+	it("toasts a manual failure when this tab did not start the backup", async () => {
+		serveEvents([failedBackupEvent("manual")]);
+
+		renderWithEventProvider(<div />);
+
+		expect(
+			await screen.findByText("Backup failed: manual disk full"),
+		).toBeInTheDocument();
+	});
+
+	it("toasts a scheduled failure even while a create call has failed", async () => {
+		const queryClient = new QueryClient();
+		createMutation(queryClient, { status: 500, operationId: "op-1" });
+		serveEvents([failedBackupEvent("auto")]);
+
+		renderWithEventProvider(<div />, queryClient);
+
+		expect(
+			await screen.findByText("Backup failed: auto disk full"),
+		).toBeInTheDocument();
 	});
 });

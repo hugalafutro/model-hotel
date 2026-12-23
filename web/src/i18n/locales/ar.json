@@ -281,7 +281,8 @@
 			"aggregateMemoryLimit_two": "أعلى حد للذاكرة أبلغت عنه {{count}} حاويتان compose",
 			"aggregateMemoryLimit_few": "أعلى حد للذاكرة أبلغت عنه {{count}} حاويات compose",
 			"aggregateMemoryLimit_many": "أعلى حد للذاكرة أبلغت عنه {{count}} حاوية compose",
-			"aggregateMemoryLimit_other": "أعلى حد للذاكرة أبلغت عنه {{count}} حاوية compose"
+			"aggregateMemoryLimit_other": "أعلى حد للذاكرة أبلغت عنه {{count}} حاوية compose",
+			"dbVersion": "إصدار خادم PostgreSQL {{version}}"
 		},
 		"githubRepo": "مستودع GitHub",
 		"readOnly": {
@@ -2203,7 +2204,16 @@
 			"copySignature": "نسخ التوقيع",
 			"signatureCopied": "تم نسخ التوقيع إلى الحافظة",
 			"signatureCopyFailed": "تعذّر نسخ التوقيع: {{message}}",
-			"totalSize": "الحجم الإجمالي لكل النسخ الاحتياطية: {{size}}"
+			"totalSize": "الحجم الإجمالي لكل النسخ الاحتياطية: {{size}}",
+			"serverVersion": "خادم قاعدة البيانات: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "لا يوجد عميل PostgreSQL في هذه الصورة يمكنه العمل مع خادم PostgreSQL {{server}}. العملاء المتاحون: {{clients}}.",
+				"noClientInstalled": "لا توجد أدوات عميل PostgreSQL مثبتة في هذه الصورة، لذا لا يمكن نسخ خادم PostgreSQL {{server}} احتياطيًا أو استعادته.",
+				"serverVersionUnknown": "تعذرت قراءة إصدار خادم PostgreSQL، لذا لم يتم اختيار أي عميل. العملاء المتاحون: {{clients}}.",
+				"serverVersionUnknownNoClient": "تعذرت قراءة إصدار خادم PostgreSQL، ولا توجد أدوات عميل PostgreSQL مثبتة في هذه الصورة.",
+				"newerPostgresKnown": "أُنشئت هذه النسخة الاحتياطية بإصدار أحدث من PostgreSQL (تنسيق الأرشيف {{archive}}) ولا يمكن استعادتها إلى خادم PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "أُنشئت هذه النسخة الاحتياطية بإصدار أحدث من PostgreSQL (تنسيق الأرشيف {{archive}}) مما يستطيع العميل المختار لهذا الخادم قراءته."
+			}
 		},
 		"appearance": {
 			"title": "المظهر",
@@ -2402,7 +2412,8 @@
 				"budget_warning": "تحذير الميزانية (تم إنفاق 80%)",
 				"budget_exceeded": "تجاوز الميزانية (رُفضت الطلبات)",
 				"quota_status_lost": "فُقدت قراءة حصة المزوّد (لا اشتراك أو مفتاح مرفوض)",
-				"quota_status_restored": "عادت قراءة حصة المزوّد"
+				"quota_status_restored": "عادت قراءة حصة المزوّد",
+				"backup_failed": "فشل النسخ الاحتياطي"
 			},
 			"events": {
 				"all": "تحديد الكل",
@@ -2561,7 +2572,8 @@
 				"high_availability": "التوافر العالي",
 				"quota": "الحصة",
 				"security": "الأمان",
-				"budgets": "الميزانيات"
+				"budgets": "الميزانيات",
+				"backup": "النسخ الاحتياطي"
 			}
 		},
 		"totp": {

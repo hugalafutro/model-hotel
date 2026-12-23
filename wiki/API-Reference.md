@@ -1483,7 +1483,7 @@ The purge is itself a mutating request and is recorded by the audit middleware, 
 
 #### POST `/api/backups`
 
-Creates a PostgreSQL backup using `pg_dump` (custom format, zstd-compressed: level 12 here, so the request stays short, and level 19 for scheduled backups; readable by `pg_restore` 16 or later built with zstd, which the `postgres:16-alpine` image is).
+Creates a PostgreSQL backup using `pg_dump` (custom format, zstd-compressed: level 12 here, so the request stays short, and level 19 for scheduled backups; readable outside the app by a `pg_restore` built with zstd: 16 or later for a backup of a 16 server, as in the `postgres:16-alpine` image, and 18 or later for a backup of a 17 or 18 server, as in `postgres:18-alpine`). The image carries the PostgreSQL 16 and 18 client tools and picks them by the server's version: 16 for a 16 server, 18 for a 17 or 18 server. A 19 server is not supported yet. A failed backup raises the `backup.failed` event.
 
 **Response:** `201 Created`
 ```json
@@ -1498,8 +1498,24 @@ Creates a PostgreSQL backup using `pg_dump` (custom format, zstd-compressed: lev
 
 **Error Responses:**
 - `409 Conflict` - Backup already in progress
-- `412 Precondition Failed` - `pg_dump` not found (install `postgresql-client`)
-- `500 Internal Server Error` - Backup failed
+- `412 Precondition Failed` - No client tools fit this server's PostgreSQL version, or none are installed, or the server's version could not be read (`backup_no_usable_client`, see below)
+- `500 Internal Server Error` - Backup failed (`backup_failed`)
+
+The `412` body is JSON:
+
+```json
+{
+  "code": "backup_no_usable_client",
+  "error": "No usable PostgreSQL client tools for this server's version.",
+  "server_major": 19,
+  "client_majors": [16, 18],
+  "operation_id": "K7GNQ5XJ2MWB4TZPLA3RDVHY6S"
+}
+```
+
+`server_major` is `0` when the server's version could not be read, and `client_majors` is empty when no client tools are installed at all. The `error` text above is illustrative; route on `code`.
+
+The `500` body is JSON too: `{"code": "backup_failed", "error": "...", "operation_id": "..."}`. In both bodies `operation_id` equals the `operation_id` in the metadata of the `backup.failed` event this call raised, so a client that also reads the event stream can tell its own failure from another caller's.
 
 #### GET `/api/backups/{filename}`
 
@@ -1523,7 +1539,7 @@ Replaces the database with an uploaded dump. `multipart/form-data`, at most 100 
 | `admin_token` | Yes | The admin token re-typed as a step-up; a session token never counts. With TOTP enabled it is accepted only on a request that is itself an admin session |
 | `signature` | No | The backup's signature (from `GET /api/backups/{filename}/signature`). A mismatch is refused; an absent one is allowed and raises `backup.restore_unverified` |
 
-Before restoring, the dump is checked with `pg_restore --list`: it must be a Model Hotel backup (carry `schema_migrations`), hold no dangerous objects, and not come from a newer version. The restore runs in a single transaction; on success the process exits and the container restart re-runs any missing migrations.
+Before restoring, the dump's header is read: a backup whose archive format is newer than this server's PostgreSQL tools can read (made on a 17 or newer server, offered to a 16 server) is refused with `backup_newer_postgres`. The client tools are picked by the server's version, as for `POST /api/backups`. The dump is then checked with `pg_restore --list`: it must be a Model Hotel backup (carry `schema_migrations`), hold no dangerous objects, and not come from a newer version. The restore runs in a single transaction; on success the process exits and the container restart re-runs any missing migrations.
 
 **Response:**
 ```json
@@ -1533,11 +1549,24 @@ Before restoring, the dump is checked with `pg_restore --list`: it must be a Mod
 `migration_count` is the migrations recorded in the dump, `known_count` those this build knows.
 
 **Error Responses:**
-- `400 Bad Request` - Unreadable form, missing `dump`, signature mismatch, invalid dump, dangerous objects, no `schema_migrations`, or a dump from a newer version
+- `400 Bad Request` - Unreadable form, missing `dump`, signature mismatch, invalid dump, dangerous objects, no `schema_migrations`, a dump from a newer Model Hotel version, or a dump made on a newer PostgreSQL than this server (`backup_newer_postgres`, below)
 - `401 Unauthorized` - Missing or wrong `admin_token`
 - `409 Conflict` - Another backup or restore is in progress
-- `412 Precondition Failed` - `pg_restore` not found
+- `412 Precondition Failed` - No client tools fit this server's PostgreSQL version (`backup_no_usable_client`, same body as for `POST /api/backups`)
 - `500 Internal Server Error` - Saving, verifying or restoring the dump failed
+
+The `backup_newer_postgres` body is JSON:
+
+```json
+{
+  "code": "backup_newer_postgres",
+  "error": "This backup was made by a newer PostgreSQL than this server can restore.",
+  "server_major": 16,
+  "archive_version": "1.16"
+}
+```
+
+PostgreSQL 16 writes archive version `1.15`; 17 and newer write `1.16`. Nothing is changed when the restore is refused. The `error` text above is illustrative; route on `code`.
 
 #### GET `/api/backups/{filename}/signature`
 
@@ -1861,7 +1890,9 @@ Returns hourly buckets for `1h` and `24h` periods, daily buckets for `7d`. Empty
     "cache_window_blocks": 48213,
     "tx_per_sec": 15.3,
     "dead_tuples": 1000,
-    "lock_waits": 0
+    "lock_waits": 0,
+    "server_version": "16.16",
+    "server_version_num": 160016
   },
   "docker": {
     "available": true,
@@ -1887,7 +1918,7 @@ Returns hourly buckets for `1h` and `24h` periods, daily buckets for `7d`. Empty
 }
 ```
 
-`docker` aggregates every container of the Compose project, as rates per second; `available` is `false` when the Docker API cannot be read. `db.cache_window_blocks` is how many block accesses the window behind `cache_hit_ratio` held, omitted when the ratio rests on no fresh activity. `fleet` is this instance's HA membership (`state` is `primary`, `member` or `warning`), omitted for a standalone instance Front Desk has never contacted. `instance_id` is the instance's stable identity, which Front Desk uses to recognize one instance reached under two URLs.
+`docker` aggregates every container of the Compose project, as rates per second; `available` is `false` when the Docker API cannot be read. `db.cache_window_blocks` is how many block accesses the window behind `cache_hit_ratio` held, omitted when the ratio rests on no fresh activity. `db.server_version` is the PostgreSQL server's version as `MAJOR.MINOR` (e.g. `"18.7"`) and `db.server_version_num` the same as PostgreSQL's `server_version_num` (e.g. `180007`); both are omitted when the server does not report one. `db.connections` counts client connections only, so PostgreSQL 18's background I/O workers do not inflate it. `fleet` is this instance's HA membership (`state` is `primary`, `member` or `warning`), omitted for a standalone instance Front Desk has never contacted. `instance_id` is the instance's stable identity, which Front Desk uses to recognize one instance reached under two URLs.
 
 ---
 
@@ -1950,6 +1981,7 @@ data: {"type":"discovery.complete","severity":"success","message":"Discovery com
 | `request.discovery.provider_starting` | `info` | Starting discovery for a provider |
 | `request.discovery.provider_completed` | `info` | Discovery finished for a provider |
 | `backup.created` | `success` | Database backup created (manual or scheduled) |
+| `backup.failed` | `error` | A backup failed (manual, scheduled or started by Front Desk). Metadata: `origin` (`manual`, `auto` or `frontdesk`) and, for a backup started through the API, `operation_id` (also in that call's error body) |
 | `backup.deleted` | `info` | Backup deleted |
 | `backup.pruned` | `info` | Backup pruned by rotation |
 | `backup.restored` | `success` | Database restored from a backup |
@@ -2156,7 +2188,7 @@ Returns `200` with the body `OK` while the database answers, and `503` with the 
 | `403` | Forbidden | Authenticated but not permitted (missing grant, read-only demo, managed fleet member) |
 | `404` | Not Found | Resource not found |
 | `409` | Conflict | Duplicate resource, operation in progress |
-| `412` | Precondition Failed | Missing dependency (e.g. `pg_dump`) |
+| `412` | Precondition Failed | A required piece is missing: no PostgreSQL client tools fit the server's version (`backup_no_usable_client`), or session management is not configured |
 | `415` | Unsupported Media Type | A login route (`/api/auth/login`, `/api/auth/admin-exchange`, `/api/totp/login`) sent a body that is not `application/json` |
 | `424` | Failed Dependency | A quota endpoint (`/usage`, `/balance`, `/account`) whose provider key is dead or revoked |
 | `429` | Too Many Requests | Rate limit exceeded |

@@ -30,16 +30,14 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    # Both runtime images (Dockerfile and Dockerfile.frontdesk) stay on Alpine
-    # 3.24. The main image needs it: 3.24 is the last release that ships
-    # postgresql16-client (3.25 has 17, 18 and 19 only), and a newer pg_dump
-    # writes "SET transaction_timeout" into its dumps, which fails pg_restore
-    # against the postgres:16 server. Front Desk installs no Postgres client
-    # and is held only to keep the two images on one base. Drop this when the
-    # server image and the client move to a newer PostgreSQL major together.
+    # The Dockerfile's pg16 stage supplies the PostgreSQL 16 client
+    # (pg_dump, pg_restore) copied into /usr/libexec/postgresql16/. A 17+ tag
+    # there would put a newer client in that directory, and Trivy cannot see
+    # copied binaries, so the stage's 16.x tag bumps are the only way that
+    # client gets fixes.
     ignore:
-      - dependency-name: "alpine"
-        versions: [">=3.25"]
+      - dependency-name: "postgres"
+        versions: [">=17"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

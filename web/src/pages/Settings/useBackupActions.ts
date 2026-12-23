@@ -2,12 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, getAuthHeaders } from "../../api/client";
+import { backupCreateMutationKey } from "../../api/endpoints/settings";
 import type { BackupClassification } from "../../api/types";
 import { useToast } from "../../context/ToastContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useSettingsQuery } from "../../hooks/useSettingsQuery";
 import { downloadBlob } from "../../utils/download";
 import { clamp } from "../../utils/format";
+import { backupErrorMessage } from "./backupError";
 import { SETTING_DEFAULTS, settingOr } from "./defaults";
 import { invalidateSettings } from "./useSettingsMutations";
 
@@ -43,6 +45,16 @@ export function useBackupActions() {
 	});
 
 	const { data: settings, isPending: settingsPending } = useSettingsQuery();
+
+	// The sidebar's system query, shared by key, for the PostgreSQL server
+	// version the backups are taken against.
+	const { data: system } = useQuery({
+		queryKey: ["system"],
+		queryFn: () => api.system.get(),
+		staleTime: 3000,
+		retry: 1,
+	});
+	const serverVersion = system?.db?.server_version;
 
 	// GFS bucket per backup, so each row can carry a Grandfather/Father/Son tag.
 	// Sourced from the prune-preview classifier, which groups every backup by age
@@ -82,13 +94,16 @@ export function useBackupActions() {
 	}, [classification]);
 
 	const createMutation = useMutation({
+		mutationKey: backupCreateMutationKey,
 		mutationFn: () => api.backups.create(),
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: ["backups"] });
 		},
 		onError: (err: Error) => {
 			toast(
-				t("settings.backup.backupFailed", { message: err.message }),
+				t("settings.backup.backupFailed", {
+					message: backupErrorMessage(err, t) ?? err.message,
+				}),
 				"error",
 			);
 		},
@@ -246,6 +261,7 @@ export function useBackupActions() {
 		downloadBackup,
 		backups,
 		isLoading,
+		serverVersion,
 	};
 }
 

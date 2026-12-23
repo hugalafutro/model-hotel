@@ -255,7 +255,8 @@
 			"aggregateMemoryLimit_one": "Наибольший предел памяти, указанный для {{count}} контейнера compose",
 			"aggregateMemoryLimit_few": "Наибольший предел памяти, указанный для {{count}} контейнеров compose",
 			"aggregateMemoryLimit_many": "Наибольший предел памяти, указанный для {{count}} контейнеров compose",
-			"aggregateMemoryLimit_other": "Наибольший предел памяти, указанный для {{count}} контейнера compose"
+			"aggregateMemoryLimit_other": "Наибольший предел памяти, указанный для {{count}} контейнера compose",
+			"dbVersion": "Версия сервера PostgreSQL {{version}}"
 		},
 		"githubRepo": "Репозиторий GitHub",
 		"readOnly": {
@@ -2081,7 +2082,16 @@
 			"copySignature": "Скопировать подпись",
 			"signatureCopied": "Подпись скопирована в буфер обмена",
 			"signatureCopyFailed": "Не удалось скопировать подпись: {{message}}",
-			"totalSize": "Общий размер всех резервных копий: {{size}}"
+			"totalSize": "Общий размер всех резервных копий: {{size}}",
+			"serverVersion": "Сервер базы данных: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Ни один клиент PostgreSQL в этом образе не может работать с сервером PostgreSQL {{server}}. Доступные клиенты: {{clients}}.",
+				"noClientInstalled": "В этом образе не установлены клиентские инструменты PostgreSQL, поэтому сервер PostgreSQL {{server}} нельзя ни сохранить в резервную копию, ни восстановить.",
+				"serverVersionUnknown": "Не удалось прочитать версию сервера PostgreSQL, поэтому клиент не выбран. Доступные клиенты: {{clients}}.",
+				"serverVersionUnknownNoClient": "Не удалось прочитать версию сервера PostgreSQL, и в этом образе не установлены клиентские инструменты PostgreSQL.",
+				"newerPostgresKnown": "Эта резервная копия создана более новой версией PostgreSQL (формат архива {{archive}}) и не может быть восстановлена на сервер PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Эта резервная копия создана более новой версией PostgreSQL (формат архива {{archive}}), чем может прочитать клиент, выбранный для этого сервера."
+			}
 		},
 		"appearance": {
 			"title": "Внешний вид",
@@ -2274,7 +2284,8 @@
 				"budget_warning": "Предупреждение о бюджете (израсходовано 80%)",
 				"budget_exceeded": "Бюджет превышен (запросы отклонены)",
 				"quota_status_lost": "Чтение квоты провайдера потеряно (нет подписки или ключ отклонён)",
-				"quota_status_restored": "Чтение квоты провайдера восстановлено"
+				"quota_status_restored": "Чтение квоты провайдера восстановлено",
+				"backup_failed": "Сбой резервного копирования"
 			},
 			"events": {
 				"all": "Выделить всё",
@@ -2431,7 +2442,8 @@
 				"high_availability": "Высокая доступность",
 				"quota": "Квота",
 				"security": "Безопасность",
-				"budgets": "Бюджеты"
+				"budgets": "Бюджеты",
+				"backup": "Резервное копирование"
 			}
 		},
 		"totp": {

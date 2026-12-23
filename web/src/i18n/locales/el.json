@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "Μνήμη που χρησιμοποιείται σε {{count}} κοντέινερ compose",
 			"aggregateMemoryUsed_other": "Μνήμη που χρησιμοποιείται σε {{count}} κοντέινερ compose",
 			"aggregateMemoryLimit_one": "Υψηλότερο όριο μνήμης που αναφέρθηκε από {{count}} κοντέινερ compose",
-			"aggregateMemoryLimit_other": "Υψηλότερο όριο μνήμης που αναφέρθηκε από {{count}} κοντέινερ compose"
+			"aggregateMemoryLimit_other": "Υψηλότερο όριο μνήμης που αναφέρθηκε από {{count}} κοντέινερ compose",
+			"dbVersion": "Έκδοση διακομιστή PostgreSQL {{version}}"
 		},
 		"githubRepo": "Αποθετήριο GitHub",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Αντιγραφή υπογραφής",
 			"signatureCopied": "Η υπογραφή αντιγράφηκε στο πρόχειρο",
 			"signatureCopyFailed": "Δεν ήταν δυνατή η αντιγραφή της υπογραφής: {{message}}",
-			"totalSize": "Συνολικό μέγεθος όλων των αντιγράφων ασφαλείας: {{size}}"
+			"totalSize": "Συνολικό μέγεθος όλων των αντιγράφων ασφαλείας: {{size}}",
+			"serverVersion": "Διακομιστής βάσης δεδομένων: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Κανένας πελάτης PostgreSQL σε αυτή την εικόνα δεν μπορεί να λειτουργήσει με τον διακομιστή PostgreSQL {{server}}. Διαθέσιμοι πελάτες: {{clients}}.",
+				"noClientInstalled": "Δεν υπάρχουν εγκατεστημένα εργαλεία πελάτη PostgreSQL σε αυτή την εικόνα, οπότε ο διακομιστής PostgreSQL {{server}} δεν μπορεί να δημιουργήσει αντίγραφο ασφαλείας ή να επαναφερθεί.",
+				"serverVersionUnknown": "Δεν ήταν δυνατή η ανάγνωση της έκδοσης του διακομιστή PostgreSQL, οπότε δεν επιλέχθηκε πελάτης. Διαθέσιμοι πελάτες: {{clients}}.",
+				"serverVersionUnknownNoClient": "Δεν ήταν δυνατή η ανάγνωση της έκδοσης του διακομιστή PostgreSQL και δεν υπάρχουν εγκατεστημένα εργαλεία πελάτη PostgreSQL σε αυτή την εικόνα.",
+				"newerPostgresKnown": "Αυτό το αντίγραφο ασφαλείας δημιουργήθηκε από νεότερη PostgreSQL (μορφή αρχείου {{archive}}) και δεν μπορεί να επαναφερθεί στον διακομιστή PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Αυτό το αντίγραφο ασφαλείας δημιουργήθηκε από νεότερη PostgreSQL (μορφή αρχείου {{archive}}) από αυτή που μπορεί να διαβάσει ο πελάτης που επιλέχθηκε για αυτόν τον διακομιστή."
+			}
 		},
 		"appearance": {
 			"title": "Εμφάνιση",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Προειδοποίηση προϋπολογισμού (80% δαπανήθηκε)",
 				"budget_exceeded": "Υπέρβαση προϋπολογισμού (αιτήματα απορρίφθηκαν)",
 				"quota_status_lost": "Η ανάγνωση ορίου του παρόχου χάθηκε (χωρίς πλάνο ή κλειδί απορρίφθηκε)",
-				"quota_status_restored": "Η ανάγνωση ορίου του παρόχου επανήλθε"
+				"quota_status_restored": "Η ανάγνωση ορίου του παρόχου επανήλθε",
+				"backup_failed": "Η δημιουργία αντιγράφου ασφαλείας απέτυχε"
 			},
 			"events": {
 				"all": "Επιλογή όλων",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Υψηλή διαθεσιμότητα",
 				"quota": "Όριο χρήσης",
 				"security": "Ασφάλεια",
-				"budgets": "Προϋπολογισμοί"
+				"budgets": "Προϋπολογισμοί",
+				"backup": "Αντίγραφα ασφαλείας"
 			}
 		},
 		"totp": {

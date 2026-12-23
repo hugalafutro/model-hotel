@@ -255,7 +255,8 @@
 			"aggregateMemoryLimit_one": "Найвища межа пам'яті, повідомлена {{count}} контейнером compose",
 			"aggregateMemoryLimit_few": "Найвища межа пам'яті, повідомлена {{count}} контейнерами compose",
 			"aggregateMemoryLimit_many": "Найвища межа пам'яті, повідомлена {{count}} контейнерами compose",
-			"aggregateMemoryLimit_other": "Найвища межа пам'яті, повідомлена {{count}} контейнерами compose"
+			"aggregateMemoryLimit_other": "Найвища межа пам'яті, повідомлена {{count}} контейнерами compose",
+			"dbVersion": "Версія сервера PostgreSQL {{version}}"
 		},
 		"githubRepo": "Репозиторій GitHub",
 		"readOnly": {
@@ -2081,7 +2082,16 @@
 			"copySignature": "Скопіювати підпис",
 			"signatureCopied": "Підпис скопійовано в буфер обміну",
 			"signatureCopyFailed": "Не вдалося скопіювати підпис: {{message}}",
-			"totalSize": "Загальний розмір усіх резервних копій: {{size}}"
+			"totalSize": "Загальний розмір усіх резервних копій: {{size}}",
+			"serverVersion": "Сервер бази даних: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Жоден клієнт PostgreSQL у цьому образі не може працювати із сервером PostgreSQL {{server}}. Доступні клієнти: {{clients}}.",
+				"noClientInstalled": "У цьому образі не встановлено клієнтських інструментів PostgreSQL, тому для сервера PostgreSQL {{server}} неможливо ні створити резервну копію, ні відновити його.",
+				"serverVersionUnknown": "Не вдалося прочитати версію сервера PostgreSQL, тому клієнт не вибрано. Доступні клієнти: {{clients}}.",
+				"serverVersionUnknownNoClient": "Не вдалося прочитати версію сервера PostgreSQL, і в цьому образі не встановлено клієнтських інструментів PostgreSQL.",
+				"newerPostgresKnown": "Цю резервну копію створено новішою версією PostgreSQL (формат архіву {{archive}}), і її неможливо відновити на сервер PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Цю резервну копію створено новішою версією PostgreSQL (формат архіву {{archive}}), ніж може прочитати клієнт, вибраний для цього сервера."
+			}
 		},
 		"appearance": {
 			"title": "Зовнішній вигляд",
@@ -2274,7 +2284,8 @@
 				"budget_warning": "Попередження про бюджет (витрачено 80%)",
 				"budget_exceeded": "Бюджет перевищено (запити відхилено)",
 				"quota_status_lost": "Зчитування квоти провайдера втрачено (немає плану або ключ відхилено)",
-				"quota_status_restored": "Зчитування квоти провайдера відновлено"
+				"quota_status_restored": "Зчитування квоти провайдера відновлено",
+				"backup_failed": "Помилка резервного копіювання"
 			},
 			"events": {
 				"all": "Виділити все",
@@ -2431,7 +2442,8 @@
 				"high_availability": "Висока доступність",
 				"quota": "Квота",
 				"security": "Безпека",
-				"budgets": "Бюджети"
+				"budgets": "Бюджети",
+				"backup": "Резервне копіювання"
 			}
 		},
 		"totp": {

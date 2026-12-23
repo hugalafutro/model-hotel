@@ -38,7 +38,7 @@ outputs:
     description: the CrowdSec collection (parsers, scenarios, fixtures) changed
     value: ${{ steps.filter.outputs.crowdsec }}
   image:
-    description: something the Docker images actually carry changed
+    description: something the Docker images actually carry, or the image's backup smoke test, changed
     value: ${{ steps.filter.outputs.image }}
   measurable:
     description: a surface with coverage data changed
@@ -149,9 +149,10 @@ runs:
         }
 
         # Go build/test/lint surface. Kept broad: `internal/` and `cmd/` carry
-        # the SQL migrations and testdata too, and the Makefile drives the local
-        # equivalents of these jobs.
-        go=$(match '^(cmd|internal)/|\.go$|^go\.(mod|sum)$|^\.golangci\.ya?ml$|^Makefile$')
+        # the SQL migrations and testdata too, the Makefile drives the local
+        # equivalents of these jobs, and scripts/pg-tools-path supplies the
+        # client tools of the PostgreSQL 18 test job.
+        go=$(match '^(cmd|internal)/|\.go$|^go\.(mod|sum)$|^\.golangci\.ya?ml$|^Makefile$|^scripts/pg-tools-path$')
         # web-shared/ holds the modules both SPAs import through their
         # @web-shared/* alias, and testdata/quota-contract/ the fixtures their
         # suites read, so a change to either is a change to BOTH app surfaces.
@@ -208,7 +209,9 @@ runs:
         if [ "$grep_status" -gt 1 ]; then
           run_everything "could not filter test files out of the diff"
         fi
-        if grep -qE '^(internal/|cmd/|web/|web-shared/|frontdesk/web/|Dockerfile|docker-entrypoint|\.dockerignore|go\.(mod|sum))' <<< "$src"; then
+        # The backup smoke script is not in the image, but the image job runs it,
+        # so a change to it alone has to reach that job.
+        if grep -qE '^(internal/|cmd/|web/|web-shared/|frontdesk/web/|Dockerfile|docker-entrypoint|\.dockerignore|go\.(mod|sum)|scripts/ci/smoke-backup-image\.sh$)' <<< "$src"; then
           image=true
         else
           image=false

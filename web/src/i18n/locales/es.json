@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Memoria usada en {{count}} contenedores de Compose",
 			"aggregateMemoryLimit_one": "Límite de memoria más alto notificado por {{count}} contenedor de Compose",
 			"aggregateMemoryLimit_many": "Límite de memoria más alto notificado por {{count}} contenedores de Compose",
-			"aggregateMemoryLimit_other": "Límite de memoria más alto notificado por {{count}} contenedores de Compose"
+			"aggregateMemoryLimit_other": "Límite de memoria más alto notificado por {{count}} contenedores de Compose",
+			"dbVersion": "Versión del servidor PostgreSQL {{version}}"
 		},
 		"githubRepo": "Repositorio de GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Copiar firma",
 			"signatureCopied": "Firma copiada al portapapeles",
 			"signatureCopyFailed": "No se pudo copiar la firma: {{message}}",
-			"totalSize": "Tamaño total de todas las copias de seguridad: {{size}}"
+			"totalSize": "Tamaño total de todas las copias de seguridad: {{size}}",
+			"serverVersion": "Servidor de base de datos: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Ningún cliente de PostgreSQL de esta imagen puede trabajar con el servidor PostgreSQL {{server}}. Clientes disponibles: {{clients}}.",
+				"noClientInstalled": "Esta imagen no tiene instaladas las herramientas cliente de PostgreSQL, por lo que no se puede hacer copia de seguridad ni restaurar el servidor PostgreSQL {{server}}.",
+				"serverVersionUnknown": "No se pudo leer la versión del servidor PostgreSQL, por lo que no se eligió ningún cliente. Clientes disponibles: {{clients}}.",
+				"serverVersionUnknownNoClient": "No se pudo leer la versión del servidor PostgreSQL y esta imagen no tiene instaladas las herramientas cliente de PostgreSQL.",
+				"newerPostgresKnown": "Esta copia de seguridad la creó un PostgreSQL más reciente (formato de archivo {{archive}}) y no se puede restaurar en el servidor PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Esta copia de seguridad la creó un PostgreSQL más reciente (formato de archivo {{archive}}) del que puede leer el cliente elegido para este servidor."
+			}
 		},
 		"appearance": {
 			"title": "Apariencia",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Aviso de presupuesto (80 % gastado)",
 				"budget_exceeded": "Presupuesto superado (solicitudes rechazadas)",
 				"quota_status_lost": "Lectura de cuota del proveedor perdida (sin plan o clave rechazada)",
-				"quota_status_restored": "Lectura de cuota del proveedor restablecida"
+				"quota_status_restored": "Lectura de cuota del proveedor restablecida",
+				"backup_failed": "Copia de seguridad fallida"
 			},
 			"events": {
 				"all": "Seleccionar todo",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Alta disponibilidad",
 				"quota": "Cuota",
 				"security": "Seguridad",
-				"budgets": "Presupuestos"
+				"budgets": "Presupuestos",
+				"backup": "Copia de seguridad"
 			}
 		},
 		"totp": {

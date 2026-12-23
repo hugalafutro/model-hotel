@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hugalafutro/model-hotel/internal/authcookie"
@@ -376,9 +377,9 @@ func TestRestoreBackup_BodyTruncatedByMaxBytes(t *testing.T) {
 }
 
 // TestRestoreBackup_WithRealDump_Integration tests the restore handler's
-// validation path with a real pg_dump file. It uses an invalid database URL
-// so pg_restore --clean fails after validation passes, avoiding the os.Exit(0)
-// that a successful restore would trigger.
+// validation path with a real pg_dump file. It restores into a read-only
+// database so pg_restore --clean fails after validation passes, avoiding the
+// os.Exit(0) that a successful restore would trigger.
 func TestRestoreBackup_WithRealDump_Integration(t *testing.T) {
 	if apiTestDBURL == "" {
 		t.Fatal("test database not available")
@@ -397,10 +398,10 @@ func TestRestoreBackup_WithRealDump_Integration(t *testing.T) {
 	pgDumpTestDB(t, apiTestDBURL, dumpPath)
 
 	// Step 2: Upload the dump via the restore endpoint.
-	// Use an invalid database URL so pg_restore --clean fails after
+	// Restore into a read-only database so pg_restore --clean fails after
 	// validation passes. This avoids the os.Exit(0) goroutine that
 	// a successful restore would trigger (which kills the test process).
-	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", dir, &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
+	h := NewBackupHandler(readOnlyRestoreTarget(t), dir, &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -429,9 +430,9 @@ func TestRestoreBackup_WithRealDump_Integration(t *testing.T) {
 
 	// Validation passes (no dangerous objects, has schema_migrations,
 	// migrations match), but pg_restore --clean fails because the
-	// database URL is invalid. Expect 500.
+	// database is read-only. Expect 500.
 	if w.Code != http.StatusInternalServerError {
-		t.Errorf("expected 500 (pg_restore fails on invalid DB), got %d: %s", w.Code, w.Body.String())
+		t.Errorf("expected 500 (pg_restore fails on a read-only DB), got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -795,33 +796,134 @@ func TestRestoreBackup_UnknownMigrations_Integration(t *testing.T) {
 	}
 }
 
-// TestRestoreBackup_PgRestoreNotFound empties PATH so pg_restore cannot be
-// found: the restore answers 412 with the install hint before touching the
-// database. The package's tests run sequentially, so t.Setenv is safe here.
-func TestRestoreBackup_PgRestoreNotFound(t *testing.T) {
-	t.Setenv("PATH", "")
-	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", t.TempDir(), &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
+// postArchiveHeader uploads a file that holds only a custom-format archive
+// header of the given format version, enough for the Go header check and
+// client selection that run before any tool touches an upload.
+func postArchiveHeader(t *testing.T, h *BackupHandler, major, minor byte) *httptest.ResponseRecorder {
+	t.Helper()
 	r := chi.NewRouter()
 	h.Register(r)
-
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
-	writer.WriteField("admin_token", "valid-token")
+	_ = writer.WriteField("admin_token", "valid-token")
 	part, _ := writer.CreateFormFile("dump", "test.dump")
-	part.Write([]byte("dummy dump content"))
-	writer.Close()
-
+	_, _ = part.Write([]byte{'P', 'G', 'D', 'M', 'P', major, minor, 0})
+	_ = writer.Close()
 	req := httptest.NewRequest(http.MethodPost, "/backups/restore", &buf)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+	return w
+}
+
+// decodeJSONBody decodes a JSON response body, failing on anything else.
+func decodeJSONBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Errorf("Content-Type = %q, want JSON", ct)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body is not JSON: %v: %s", err, w.Body.String())
+	}
+	return body
+}
+
+// TestRestoreBackup_NoUsableClient_CodedBody points the restore at a server
+// that cannot be reached, so no client can be chosen: the restore answers the
+// coded 412 before any tool runs. PATH is emptied, which leaves only the
+// versioned client directories; the package's tests run sequentially, so
+// t.Setenv is safe here.
+func TestRestoreBackup_NoUsableClient_CodedBody(t *testing.T) {
+	t.Setenv("PATH", "")
+	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", t.TempDir(), &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
+
+	w := postArchiveHeader(t, h, 1, 15)
 
 	if w.Code != http.StatusPreconditionFailed {
 		t.Fatalf("expected 412, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "pg_restore not found - install postgresql-client package") {
-		t.Fatalf("expected the pg_restore install hint, got: %s", w.Body.String())
+	body := decodeJSONBody(t, w)
+	if body["code"] != codeBackupNoUsableClient || body["server_major"] != float64(0) {
+		t.Errorf("body = %v, want code %s with server_major 0", body, codeBackupNoUsableClient)
 	}
+	if _, ok := body["client_majors"].([]any); !ok {
+		t.Errorf("client_majors = %#v, want a JSON array", body["client_majors"])
+	}
+}
+
+// TestRestoreBackup_ArchiveNewerThanClient uploads a format 1.16 header (what
+// pg_dump 17 and later write). Against a 16 server client 16 is chosen, which
+// cannot read the archive, so the restore answers the coded 400 before any
+// tool runs. Against a 17 or newer server the chosen client reads 1.16, so the
+// header check passes it on and pg_restore --list rejects the truncated file.
+func TestRestoreBackup_ArchiveNewerThanClient(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
+	}
+	num, err := readServerVersionNum(context.Background(), apiTestDBURL)
+	if err != nil {
+		t.Fatalf("read server version: %v", err)
+	}
+	h := NewBackupHandler(apiTestDBURL, t.TempDir(), &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
+
+	w := postArchiveHeader(t, h, 1, 16)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if pgServerMajor(num) > pgClientPairedMajor {
+		if !strings.Contains(w.Body.String(), "pg_restore --list failed") {
+			t.Errorf("a %d server should pass a 1.16 header to pg_restore, got: %s", pgServerMajor(num), w.Body.String())
+		}
+		return
+	}
+	body := decodeJSONBody(t, w)
+	if body["code"] != codeBackupNewerPostgres || body["archive_version"] != "1.16" || body["server_major"] != float64(pgServerMajor(num)) {
+		t.Errorf("body = %v, want code %s, archive_version 1.16, server_major %d", body, codeBackupNewerPostgres, pgServerMajor(num))
+	}
+	if msg, _ := body["error"].(string); !strings.Contains(msg, "PostgreSQL 16 client cannot read") {
+		t.Errorf("error = %q", msg)
+	}
+}
+
+// TestRestoreBackup_ListRejectsTruncatedArchive uploads a bare 1.15 header:
+// every client may read that version, so the Go check passes it on any server
+// and the chosen pg_restore's --list is what rejects the truncated archive.
+func TestRestoreBackup_ListRejectsTruncatedArchive(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
+	}
+	h := NewBackupHandler(apiTestDBURL, t.TempDir(), &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
+
+	w := postArchiveHeader(t, h, 1, 15)
+
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "pg_restore --list failed") {
+		t.Fatalf("expected 400 pg_restore --list failed, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// readOnlyRestoreTarget creates a database of its own whose sessions are
+// read-only by default: the server version reads fine, so a client is chosen,
+// but pg_restore fails on its first DROP. That is the pg_restore failure path
+// with nothing restored anywhere.
+func readOnlyRestoreTarget(t *testing.T) string {
+	t.Helper()
+	const name = "apirestorero"
+	dbURL, err := db.SetupTestDB(name)
+	if err != nil {
+		t.Fatalf("set up read-only restore database: %v", err)
+	}
+	t.Cleanup(func() { db.CleanupTestDB(name) })
+	conn, err := pgx.Connect(context.Background(), dbURL)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET default_transaction_read_only = on', current_database()); END $$`); err != nil {
+		t.Fatalf("make the database read-only: %v", err)
+	}
+	return dbURL
 }
 
 // TestRestoreBackup_ExtractMigrationsError points TMPDIR at a missing directory
@@ -1150,11 +1252,11 @@ func TestRestoreBackup_ValidDumpPassesValidation_Integration(t *testing.T) {
 
 	pgDumpTestDB(t, apiTestDBURL, dumpPath, "--compress=zstd:19")
 
-	// Upload the dump via restore endpoint with an invalid DB URL.
+	// Upload the dump via restore endpoint into a read-only database.
 	// validateRestoreDump should pass (valid dump, no dangerous objects,
 	// has schema_migrations, migrations match), but runPgRestore will
-	// fail because the database URL is invalid.
-	h := NewBackupHandler("postgres://invalid:invalid@127.0.0.1:1/nonexistent", dir, &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
+	// fail because the database is read-only.
+	h := NewBackupHandler(readOnlyRestoreTarget(t), dir, &mockAdminAuth{validateFn: func(string) bool { return true }}, nil)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1183,7 +1285,7 @@ func TestRestoreBackup_ValidDumpPassesValidation_Integration(t *testing.T) {
 
 	// Validation passes but pg_restore fails on invalid DB → 500
 	if w.Code != http.StatusInternalServerError {
-		t.Errorf("expected 500 (pg_restore fails on invalid DB after validation passes), got %d: %s", w.Code, w.Body.String())
+		t.Errorf("expected 500 (pg_restore fails on a read-only DB after validation passes), got %d: %s", w.Code, w.Body.String())
 	}
 	// The error should be about pg_restore, not about validation
 	if strings.Contains(w.Body.String(), "invalid dump") || strings.Contains(w.Body.String(), "dangerous") {

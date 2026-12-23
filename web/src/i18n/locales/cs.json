@@ -255,7 +255,8 @@
 			"aggregateMemoryLimit_one": "Nejvyšší limit paměti hlášený {{count}} kontejnerem compose",
 			"aggregateMemoryLimit_few": "Nejvyšší limit paměti hlášený {{count}} kontejnery compose",
 			"aggregateMemoryLimit_many": "Nejvyšší limit paměti hlášený {{count}} kontejnery compose",
-			"aggregateMemoryLimit_other": "Nejvyšší limit paměti hlášený {{count}} kontejnery compose"
+			"aggregateMemoryLimit_other": "Nejvyšší limit paměti hlášený {{count}} kontejnery compose",
+			"dbVersion": "Verze serveru PostgreSQL {{version}}"
 		},
 		"githubRepo": "repozitář GitHub",
 		"readOnly": {
@@ -2081,7 +2082,16 @@
 			"copySignature": "Kopírovat podpis",
 			"signatureCopied": "Podpis zkopírován do schránky",
 			"signatureCopyFailed": "Podpis se nepodařilo zkopírovat: {{message}}",
-			"totalSize": "Celková velikost všech záloh: {{size}}"
+			"totalSize": "Celková velikost všech záloh: {{size}}",
+			"serverVersion": "Databázový server: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Žádný klient PostgreSQL v tomto obrazu nedokáže pracovat se serverem PostgreSQL {{server}}. Dostupní klienti: {{clients}}.",
+				"noClientInstalled": "V tomto obrazu nejsou nainstalovány klientské nástroje PostgreSQL, proto server PostgreSQL {{server}} nelze zálohovat ani obnovit.",
+				"serverVersionUnknown": "Verzi serveru PostgreSQL se nepodařilo přečíst, proto nebyl vybrán žádný klient. Dostupní klienti: {{clients}}.",
+				"serverVersionUnknownNoClient": "Verzi serveru PostgreSQL se nepodařilo přečíst a v tomto obrazu nejsou nainstalovány klientské nástroje PostgreSQL.",
+				"newerPostgresKnown": "Tuto zálohu vytvořil novější PostgreSQL (formát archivu {{archive}}) a nelze ji obnovit do serveru PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Tuto zálohu vytvořil novější PostgreSQL (formát archivu {{archive}}), než jaký dokáže přečíst klient vybraný pro tento server."
+			}
 		},
 		"appearance": {
 			"title": "Vzhled",
@@ -2274,7 +2284,8 @@
 				"budget_warning": "Varování rozpočtu (utraceno 80 %)",
 				"budget_exceeded": "Rozpočet překročen (požadavky odmítnuty)",
 				"quota_status_lost": "Čtení kvóty poskytovatele ztraceno (bez plánu nebo odmítnutý klíč)",
-				"quota_status_restored": "Čtení kvóty poskytovatele obnoveno"
+				"quota_status_restored": "Čtení kvóty poskytovatele obnoveno",
+				"backup_failed": "Zálohování selhalo"
 			},
 			"events": {
 				"all": "Vybrat vše",
@@ -2431,7 +2442,8 @@
 				"high_availability": "Vysoká dostupnost",
 				"quota": "Kvóta",
 				"security": "Zabezpečení",
-				"budgets": "Rozpočty"
+				"budgets": "Rozpočty",
+				"backup": "Zálohování"
 			}
 		},
 		"totp": {

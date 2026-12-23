@@ -394,9 +394,20 @@ export function SystemStatus() {
 						</span>
 					</div>
 
-					{/* DB: size & hit ratio / connections & tx/sec */}
+					{/* DB (with the PostgreSQL version): size & hit ratio / connections & tx/sec */}
 					<div className="flex justify-between items-center text-(--text-tertiary)">
-						<span className="self-center">{t("layout.stats.db")}</span>
+						<span className="self-center">
+							{t("layout.stats.db")}
+							{stats?.db?.server_version && (
+								<StatHint
+									hint={t("layout.tooltips.dbVersion", {
+										version: stats.db.server_version,
+									})}
+								>
+									<span className={unitClass}> {stats.db.server_version}</span>
+								</StatHint>
+							)}
+						</span>
 						<span className="grid grid-cols-[1fr_auto_1fr] grid-rows-[auto_auto] gap-x-2 items-center text-right">
 							{stats?.db ? (
 								<>

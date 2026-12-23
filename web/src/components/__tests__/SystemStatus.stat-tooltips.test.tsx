@@ -194,4 +194,41 @@ describe("SystemStatus stat tooltips", () => {
 		});
 		expect(tipped("layout.tooltips.memoryHeap")).toHaveTextContent("100");
 	});
+
+	it("shows the PostgreSQL version beside the DB label when reported", async () => {
+		serveSystem({
+			app: APP,
+			docker: { available: false },
+			db: { ...DB, server_version: "18.7", server_version_num: 180007 },
+		});
+
+		await waitFor(() => {
+			expect(
+				screen.getByTitle(
+					i18n.t("layout.tooltips.dbVersion", { version: "18.7" }),
+				),
+			).toBeInTheDocument();
+		});
+		expect(
+			tipped("layout.tooltips.dbVersion", { version: "18.7" }),
+		).toHaveTextContent("18.7");
+	});
+
+	it("shows no PostgreSQL version when the server reports none", async () => {
+		serveSystem({ app: APP, docker: { available: false }, db: DB });
+
+		await waitFor(() => {
+			expect(
+				screen.getByTitle(i18n.t("layout.tooltips.dbSize")),
+			).toBeInTheDocument();
+		});
+		expect(
+			screen.queryByTitle(
+				i18n.t("layout.tooltips.dbVersion", { version: "18.7" }),
+			),
+		).toBeNull();
+		expect(screen.getByText(i18n.t("layout.stats.db"))).toHaveTextContent(
+			new RegExp(`^${i18n.t("layout.stats.db")}$`),
+		);
+	});
 });

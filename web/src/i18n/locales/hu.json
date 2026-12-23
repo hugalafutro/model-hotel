@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "{{count}} compose-tárolóban használt memória",
 			"aggregateMemoryUsed_other": "{{count}} compose-tárolóban használt memória",
 			"aggregateMemoryLimit_one": "A(z) {{count}} compose-tároló által jelentett legmagasabb memóriakorlát",
-			"aggregateMemoryLimit_other": "A(z) {{count}} compose-tároló által jelentett legmagasabb memóriakorlát"
+			"aggregateMemoryLimit_other": "A(z) {{count}} compose-tároló által jelentett legmagasabb memóriakorlát",
+			"dbVersion": "PostgreSQL-kiszolgáló verziója: {{version}}"
 		},
 		"githubRepo": "GitHub-tároló",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "Aláírás másolása",
 			"signatureCopied": "Aláírás a vágólapra másolva",
 			"signatureCopyFailed": "Az aláírás másolása nem sikerült: {{message}}",
-			"totalSize": "Az összes biztonsági mentés teljes mérete: {{size}}"
+			"totalSize": "Az összes biztonsági mentés teljes mérete: {{size}}",
+			"serverVersion": "Adatbázis-kiszolgáló: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Ebben a képfájlban egyik PostgreSQL-kliens sem tud együttműködni a PostgreSQL {{server}} kiszolgálóval. Elérhető kliensek: {{clients}}.",
+				"noClientInstalled": "Ebben a képfájlban nincsenek telepítve PostgreSQL-klienseszközök, így a PostgreSQL {{server}} kiszolgáló nem menthető és nem állítható vissza.",
+				"serverVersionUnknown": "A PostgreSQL-kiszolgáló verziója nem olvasható, ezért nem lett kliens kiválasztva. Elérhető kliensek: {{clients}}.",
+				"serverVersionUnknownNoClient": "A PostgreSQL-kiszolgáló verziója nem olvasható, és ebben a képfájlban nincsenek telepítve PostgreSQL-klienseszközök.",
+				"newerPostgresKnown": "Ezt a mentést egy újabb PostgreSQL készítette (archívumformátum: {{archive}}), és nem állítható vissza a PostgreSQL {{server}} kiszolgálóra.",
+				"newerPostgresUnknown": "Ezt a mentést egy újabb PostgreSQL készítette (archívumformátum: {{archive}}), mint amit a kiszolgálóhoz választott kliens olvasni tud."
+			}
 		},
 		"appearance": {
 			"title": "Megjelenés",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "Keretfigyelmeztetés (80% elköltve)",
 				"budget_exceeded": "Keret túllépve (kérések elutasítva)",
 				"quota_status_lost": "A szolgáltató kvótaolvasása megszűnt (nincs előfizetés vagy elutasított kulcs)",
-				"quota_status_restored": "A szolgáltató kvótaolvasása helyreállt"
+				"quota_status_restored": "A szolgáltató kvótaolvasása helyreállt",
+				"backup_failed": "A mentés sikertelen"
 			},
 			"events": {
 				"all": "Összes kijelölése",
@@ -2301,7 +2312,8 @@
 				"high_availability": "Magas rendelkezésre állás",
 				"quota": "Kvóta",
 				"security": "Biztonság",
-				"budgets": "Keretek"
+				"budgets": "Keretek",
+				"backup": "Mentés"
 			}
 		},
 		"totp": {

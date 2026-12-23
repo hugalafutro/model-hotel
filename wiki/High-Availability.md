@@ -187,6 +187,17 @@ decrypt them, leaving every provider dead there. It is a live decryption secret:
 set it out-of-band, the same way you would a shared DB password, never
 auto-transmitted between instances.
 
+### PostgreSQL versions can differ across members
+
+Each member's PostgreSQL is its own, and members on different majors (16, 17,
+18) work together: config sync goes through the API, not through dumps. One
+rule follows from the dump format: a backup taken on a member running
+PostgreSQL 17 or 18 cannot be restored onto a member running 16, because its
+archive format is too new for PostgreSQL 16's tools. The restore is refused
+with a message that says so, and the target is left unchanged. A backup from a
+16 member restores onto any of them. Each member's dashboard shows its own
+PostgreSQL version in its system status and on the Settings backup panel.
+
 ### Member admin token: per-instance, set by hand
 
 `internal/admin` persists the credential as `sha256:<hex>` in

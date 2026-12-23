@@ -229,7 +229,8 @@
 			"aggregateMemoryUsed_one": "compose 컨테이너 {{count}}개 전체에서 사용 중인 메모리",
 			"aggregateMemoryUsed_other": "compose 컨테이너 {{count}}개 전체에서 사용 중인 메모리",
 			"aggregateMemoryLimit_one": "compose 컨테이너 {{count}}개가 보고한 가장 높은 메모리 한도",
-			"aggregateMemoryLimit_other": "compose 컨테이너 {{count}}개가 보고한 가장 높은 메모리 한도"
+			"aggregateMemoryLimit_other": "compose 컨테이너 {{count}}개가 보고한 가장 높은 메모리 한도",
+			"dbVersion": "PostgreSQL 서버 버전 {{version}}"
 		},
 		"githubRepo": "GitHub 저장소",
 		"readOnly": {
@@ -1959,7 +1960,16 @@
 			"copySignature": "서명 복사",
 			"signatureCopied": "서명을 클립보드에 복사했습니다",
 			"signatureCopyFailed": "서명을 복사할 수 없습니다: {{message}}",
-			"totalSize": "모든 백업의 총 크기: {{size}}"
+			"totalSize": "모든 백업의 총 크기: {{size}}",
+			"serverVersion": "데이터베이스 서버: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "이 이미지에는 PostgreSQL {{server}} 서버와 함께 작동할 수 있는 PostgreSQL 클라이언트가 없습니다. 사용 가능한 클라이언트: {{clients}}.",
+				"noClientInstalled": "이 이미지에 PostgreSQL 클라이언트 도구가 설치되어 있지 않아 PostgreSQL {{server}} 서버를 백업하거나 복원할 수 없습니다.",
+				"serverVersionUnknown": "PostgreSQL 서버 버전을 읽을 수 없어 클라이언트를 선택하지 않았습니다. 사용 가능한 클라이언트: {{clients}}.",
+				"serverVersionUnknownNoClient": "PostgreSQL 서버 버전을 읽을 수 없으며, 이 이미지에 PostgreSQL 클라이언트 도구도 설치되어 있지 않습니다.",
+				"newerPostgresKnown": "이 백업은 더 최신 PostgreSQL(아카이브 형식 {{archive}})로 만들어져 PostgreSQL {{server}} 서버에 복원할 수 없습니다.",
+				"newerPostgresUnknown": "이 백업은 이 서버용으로 선택된 클라이언트가 읽을 수 있는 것보다 더 최신 PostgreSQL(아카이브 형식 {{archive}})로 만들어졌습니다."
+			}
 		},
 		"appearance": {
 			"title": "외관",
@@ -2146,7 +2156,8 @@
 				"budget_warning": "예산 경고 (80% 사용)",
 				"budget_exceeded": "예산 초과 (요청 거부됨)",
 				"quota_status_lost": "제공업체 할당량 읽기 중단 (요금제 없음 또는 키 거부)",
-				"quota_status_restored": "제공업체 할당량 읽기 복구됨"
+				"quota_status_restored": "제공업체 할당량 읽기 복구됨",
+				"backup_failed": "백업 실패"
 			},
 			"events": {
 				"all": "모두 선택",
@@ -2301,7 +2312,8 @@
 				"high_availability": "고가용성",
 				"quota": "할당량",
 				"security": "보안",
-				"budgets": "예산"
+				"budgets": "예산",
+				"backup": "백업"
 			}
 		},
 		"totp": {

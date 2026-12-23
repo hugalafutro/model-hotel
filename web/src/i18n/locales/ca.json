@@ -242,7 +242,8 @@
 			"aggregateMemoryUsed_other": "Memòria utilitzada en {{count}} contenidors de compose",
 			"aggregateMemoryLimit_one": "Límit de memòria més alt informat per {{count}} contenidor de compose",
 			"aggregateMemoryLimit_many": "Límit de memòria més alt informat per {{count}} contenidors de compose",
-			"aggregateMemoryLimit_other": "Límit de memòria més alt informat per {{count}} contenidors de compose"
+			"aggregateMemoryLimit_other": "Límit de memòria més alt informat per {{count}} contenidors de compose",
+			"dbVersion": "Versió del servidor PostgreSQL {{version}}"
 		},
 		"githubRepo": "Dipòsit de GitHub",
 		"readOnly": {
@@ -2020,7 +2021,16 @@
 			"copySignature": "Copia la signatura",
 			"signatureCopied": "Signatura copiada al porta-retalls",
 			"signatureCopyFailed": "No s'ha pogut copiar la signatura: {{message}}",
-			"totalSize": "Mida total de totes les còpies de seguretat: {{size}}"
+			"totalSize": "Mida total de totes les còpies de seguretat: {{size}}",
+			"serverVersion": "Servidor de base de dades: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "Cap client de PostgreSQL d'aquesta imatge pot treballar amb el servidor PostgreSQL {{server}}. Clients disponibles: {{clients}}.",
+				"noClientInstalled": "Aquesta imatge no té instal·lades les eines client de PostgreSQL, de manera que no es pot fer la còpia de seguretat ni la restauració del servidor PostgreSQL {{server}}.",
+				"serverVersionUnknown": "No s'ha pogut llegir la versió del servidor PostgreSQL, de manera que no s'ha triat cap client. Clients disponibles: {{clients}}.",
+				"serverVersionUnknownNoClient": "No s'ha pogut llegir la versió del servidor PostgreSQL i aquesta imatge no té instal·lades les eines client de PostgreSQL.",
+				"newerPostgresKnown": "Aquesta còpia de seguretat la va fer un PostgreSQL més nou (format d'arxiu {{archive}}) i no es pot restaurar al servidor PostgreSQL {{server}}.",
+				"newerPostgresUnknown": "Aquesta còpia de seguretat la va fer un PostgreSQL més nou (format d'arxiu {{archive}}) del que pot llegir el client triat per a aquest servidor."
+			}
 		},
 		"appearance": {
 			"title": "Aparença",
@@ -2210,7 +2220,8 @@
 				"budget_warning": "Avís de pressupost (80% gastat)",
 				"budget_exceeded": "Pressupost superat (peticions rebutjades)",
 				"quota_status_lost": "Lectura de quota del proveïdor perduda (sense pla o clau rebutjada)",
-				"quota_status_restored": "Lectura de quota del proveïdor restablerta"
+				"quota_status_restored": "Lectura de quota del proveïdor restablerta",
+				"backup_failed": "La còpia de seguretat ha fallat"
 			},
 			"events": {
 				"all": "Selecciona-ho tot",
@@ -2366,7 +2377,8 @@
 				"high_availability": "Alta disponibilitat",
 				"quota": "Quota",
 				"security": "Seguretat",
-				"budgets": "Pressupostos"
+				"budgets": "Pressupostos",
+				"backup": "Còpia de seguretat"
 			}
 		},
 		"totp": {

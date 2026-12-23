@@ -256,7 +256,8 @@
 			"aggregateMemoryUsed_one": "Memory used across {{count}} compose container",
 			"aggregateMemoryUsed_other": "Memory used across {{count}} compose containers",
 			"aggregateMemoryLimit_one": "Highest memory limit reported by {{count}} compose container",
-			"aggregateMemoryLimit_other": "Highest memory limit reported by {{count}} compose containers"
+			"aggregateMemoryLimit_other": "Highest memory limit reported by {{count}} compose containers",
+			"dbVersion": "PostgreSQL server version {{version}}"
 		},
 		"githubRepo": "GitHub repository",
 		"readOnly": {
@@ -1766,7 +1767,8 @@
 				"budget_warning": "Budget warning (80% spent)",
 				"budget_exceeded": "Budget exceeded (requests refused)",
 				"quota_status_lost": "Provider quota reading lost (no plan or key rejected)",
-				"quota_status_restored": "Provider quota reading restored"
+				"quota_status_restored": "Provider quota reading restored",
+				"backup_failed": "Backup failed"
 			},
 			"events": {
 				"title": "Events to notify on",
@@ -1912,7 +1914,8 @@
 				"high_availability": "High Availability",
 				"quota": "Quota",
 				"security": "Security",
-				"budgets": "Budgets"
+				"budgets": "Budgets",
+				"backup": "Backup"
 			}
 		},
 		"circuitBreaker": {
@@ -2142,7 +2145,16 @@
 			"availableBackupsTitle": "Available backups",
 			"manuallyCreated": "Manual",
 			"frontDeskCreated": "Created by Front Desk before an HA config sync",
-			"totalSize": "Total size of all backups: {{size}}"
+			"totalSize": "Total size of all backups: {{size}}",
+			"serverVersion": "Database server: PostgreSQL {{version}}",
+			"errors": {
+				"noUsableClient": "No PostgreSQL client in this image can work with the PostgreSQL {{server}} server. Clients available: {{clients}}.",
+				"noClientInstalled": "No PostgreSQL client tools are installed in this image, so the PostgreSQL {{server}} server cannot be backed up or restored.",
+				"serverVersionUnknown": "The PostgreSQL server version could not be read, so no client was chosen. Clients available: {{clients}}.",
+				"serverVersionUnknownNoClient": "The PostgreSQL server version could not be read, and no PostgreSQL client tools are installed in this image.",
+				"newerPostgresKnown": "This backup was made by a newer PostgreSQL (archive format {{archive}}) and cannot be restored into the PostgreSQL {{server}} server.",
+				"newerPostgresUnknown": "This backup was made by a newer PostgreSQL (archive format {{archive}}) than the client chosen for this server can read."
+			}
 		},
 		"appearance": {
 			"title": "Appearance",

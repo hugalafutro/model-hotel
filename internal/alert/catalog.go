@@ -95,6 +95,12 @@ var catalog = []EventDef{
 	// alerts the recovery on that member as well as on the primary.
 	{Type: "quota.status_lost", Category: "Quota", Severity: "warning", DefaultOn: true},
 	{Type: "quota.status_restored", Category: "Quota", Severity: "success", DefaultOn: true},
+	// A backup (manual, scheduled or Front Desk requested) failed. Default-on
+	// because a failed scheduled backup is otherwise only a log line: nothing
+	// else tells a standalone operator that the backups they rely on stopped,
+	// for instance after a PostgreSQL server upgrade the bundled clients cannot
+	// dump. Migration 097 appends it to a saved picker selection.
+	{Type: "backup.failed", Category: "Backup", Severity: "error", DefaultOn: true},
 }
 
 // Catalog returns a copy of the event registry, safe for the caller to mutate.

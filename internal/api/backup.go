@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -175,42 +176,68 @@ func (h *BackupHandler) CreateBackup(w http.ResponseWriter, r *http.Request) {
 	// A dedicated budget, detached from the chi request timeout (~60s). The
 	// request itself still waits for the dump, which is why this path takes
 	// the cheaper compression level: see buildDumpCommand.
-	entry, err := h.createDump(context.Background(), origin, requestDumpCompression, "Database backup created")
+	//
+	// operationID ties a failure's reply to its backup.failed event, so the
+	// dashboard tab that made the call can tell its own failure from another
+	// operator's.
+	operationID := rand.Text()
+	entry, err := h.createDump(context.Background(), origin, requestDumpCompression, "Database backup created", operationID)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, errPgDumpMissing) {
-			status = http.StatusPreconditionFailed
+		var cerr *pgClientError
+		if errors.As(err, &cerr) {
+			writeNoUsableClient(w, cerr, operationID)
+			return
 		}
 		// createDump has already logged the underlying cause with the detail
 		// (pg_dump output, connection URLs) that must not leave the server, so
 		// this writes the client-safe message without respondError's second
 		// log line for the 500s.
-		http.Error(w, err.Error(), status)
+		writeJSONStatus(w, http.StatusInternalServerError, backupFailedBody{
+			Code:        codeBackupFailed,
+			Error:       err.Error(),
+			OperationID: operationID,
+		})
 		return
 	}
 
 	writeJSONCreated(w, entry)
 }
 
-// errPgDumpMissing marks the one createDump failure the HTTP path answers with
-// 412 rather than 500: the postgresql-client package is not installed.
-var errPgDumpMissing = errors.New("pg_dump not found - install postgresql-client package")
-
 // createDump writes one pg_dump into the backup directory under its own
 // budget, signs the finished file, and publishes backup.created with
 // eventPrefix naming the origin in the dashboard message. Every failure is
-// logged here with its full detail and returned with a message safe to hand a
-// client.
-func (h *BackupHandler) createDump(ctx context.Context, origin, compression, eventPrefix string) (backupEntry, error) {
+// logged here with its full detail, published as backup.failed (the only
+// signal a failed scheduled backup gives a standalone operator besides the
+// log), and returned with a message safe to hand a client. A dump cut short
+// because ctx itself ended (the process is shutting down) publishes nothing:
+// that is a restart, not a failed backup.
+func (h *BackupHandler) createDump(ctx context.Context, origin, compression, eventPrefix, operationID string) (entry backupEntry, err error) {
+	defer func() {
+		if err != nil && ctx.Err() == nil {
+			metadata := map[string]any{"origin": origin}
+			if operationID != "" {
+				metadata["operation_id"] = operationID
+			}
+			events.Publish(events.Event{
+				Type:     "backup.failed",
+				Severity: "error",
+				Source:   "backup",
+				Message:  backupFailedPrefix(origin) + ": " + err.Error(),
+				Metadata: metadata,
+			})
+		}
+	}()
+
 	if err := os.MkdirAll(h.backupDir, 0o750); err != nil {
 		debuglog.Error("backup: mkdir failed", "origin", origin, "error", err)
 		return backupEntry{}, errors.New("failed to create backup directory")
 	}
 
-	pgDumpPath, err := exec.LookPath("pg_dump")
-	if err != nil {
-		debuglog.Error("backup: pg_dump not found", "origin", origin, "error", err)
-		return backupEntry{}, errPgDumpMissing
+	client, cerr := resolvePgClient(ctx, h.databaseURL)
+	if cerr != nil {
+		debuglog.Error("backup: no usable PostgreSQL client", "origin", origin,
+			"server_major", cerr.ServerMajor, "client_majors", cerr.ClientMajors)
+		return backupEntry{}, cerr
 	}
 
 	filename := generateBackupFilename(origin)
@@ -219,7 +246,7 @@ func (h *BackupHandler) createDump(ctx context.Context, origin, compression, eve
 	dumpCtx, cancel := context.WithTimeout(ctx, backupDumpBudget)
 	defer cancel()
 
-	if output, err := h.runDump(dumpCtx, pgDumpPath, path, compression); err != nil {
+	if output, err := h.runDump(dumpCtx, client.pgDump, path, compression); err != nil {
 		// The full pg_dump output stays server-side: it may carry connection details.
 		debuglog.Error("backup: pg_dump failed", "origin", origin, "output", output, "error", err)
 		return backupEntry{}, errors.New("pg_dump failed - check server logs for details")
@@ -249,6 +276,18 @@ func (h *BackupHandler) createDump(ctx context.Context, origin, compression, eve
 		Origin:    backupOrigin(filename),
 		Signed:    signed,
 	}, nil
+}
+
+// backupFailedPrefix names the kind of backup a backup.failed message is about.
+func backupFailedPrefix(origin string) string {
+	switch origin {
+	case "auto":
+		return "Scheduled backup failed"
+	case backupOriginFrontDesk:
+		return "Front Desk backup failed"
+	default:
+		return "Backup failed"
+	}
 }
 
 // ListBackups returns all backup files sorted by creation time (newest first).
@@ -437,8 +476,10 @@ func (h *BackupHandler) runDump(ctx context.Context, pgDumpPath, path, compressi
 // request (the dashboard button, a Front Desk snapshot) keeps the client
 // waiting and sits behind whatever proxy timeout fronts the dashboard, so it
 // takes the level that costs no more time than today. Either way the file
-// stays a custom-format dump that pg_restore 16 and later read unchanged, so
-// the restore and signature paths know nothing about it.
+// stays a custom-format dump, so the restore and signature paths know nothing
+// about the level. Its archive format follows the client major resolvePgClient
+// picks (1.15 from client 16, 1.16 from 17 and later), which is why restore
+// checks the header against the client it runs.
 const (
 	scheduledDumpCompression = "zstd:19"
 	requestDumpCompression   = "zstd:12"

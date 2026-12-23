@@ -212,7 +212,7 @@ one-line row here and their full treatment there. This table is also the referen
 | `alert_enabled` | bool string | `false` | Master switch for outbound alerting. See [Alerting](Alerting). | `true`, `false` |
 | `alert_apprise_api_url` | URL | (empty) | Base URL of the apprise-api container, validated against SSRF. See [Alerting](Alerting). | `http://apprise:8000` |
 | `alert_apprise_targets` | string | (empty) | Notification destination URLs. Encrypted at rest and masked on read. See [Alerting](Alerting). | Apprise URLs |
-| `alert_events` | string | the 11 default-on events: `circuit_breaker.open,circuit_breaker.closed,failover.sync_error,fleet.conflict,quota.schema_drift,model.auto_disabled_gone,provider.scheduled_disable,budget.warning,budget.exceeded,quota.status_lost,quota.status_restored` | CSV of the event types that fire an alert. See [Alerting](Alerting#choosing-which-events-fire). | event-type CSV |
+| `alert_events` | string | the 12 default-on events: `circuit_breaker.open,circuit_breaker.closed,failover.sync_error,fleet.conflict,quota.schema_drift,model.auto_disabled_gone,provider.scheduled_disable,budget.warning,budget.exceeded,quota.status_lost,quota.status_restored,backup.failed` | CSV of the event types that fire an alert. See [Alerting](Alerting#choosing-which-events-fire). | event-type CSV |
 | `oidc_enabled` | bool string | `false` | Enable OpenID Connect single sign-on. See [Security](Security#single-sign-on-openid-connect). | `true`, `false` |
 | `oidc_issuer_url` | URL | (empty) | OIDC discovery base URL, validated against SSRF. See [Security](Security#single-sign-on-openid-connect). | issuer URL |
 | `oidc_client_id` | string | (empty) | OAuth client id. See [Security](Security#single-sign-on-openid-connect). | client id |
@@ -407,8 +407,8 @@ instructions for those that are off:
 
 #### Database Backup
 Backend settings: `backup_enabled`, `backup_interval`, `backup_son_retention`, `backup_father_retention`, `backup_grandfather_retention`
-- **Backup:** Download a PostgreSQL dump of the database (custom format, zstd-compressed at level 12 here and level 19 for scheduled backups, so restoring outside the app needs `pg_restore` 16 or later built with zstd; the `postgres:16-alpine` image qualifies). The list shows the combined size of every backup on disk.
-- **Restore:** Upload a previously downloaded backup file to restore. The confirm dialog takes the backup's signature (optional; "Copy signature" on a signed backup's row puts it on the clipboard) so the dump is integrity-checked before it is applied; leaving it empty is allowed for backups that have no signature, but the dashboard then asks for an explicit "restore anyway" confirmation, because an unsigned dump's contents cannot be verified (see [Security](Security#backup-integrity))
+- **Backup:** Download a PostgreSQL dump of the database (custom format, zstd-compressed at level 12 here and level 19 for scheduled backups, so restoring outside the app needs `pg_restore` built with zstd: 16 or later for a backup of a 16 server, as in the `postgres:16-alpine` image, and 18 or later for a backup of a 17 or 18 server, as in `postgres:18-alpine`). The list shows the combined size of every backup on disk. The image carries the PostgreSQL 16 and 18 client tools and picks them by the server's version, so backups work against a 16, 17 or 18 server; a 19 server is not supported yet and gets a clear error. A failed backup, manual or scheduled, raises the `backup.failed` alert (see [[Alerting]]).
+- **Restore:** Upload a previously downloaded backup file to restore. The confirm dialog takes the backup's signature (optional; "Copy signature" on a signed backup's row puts it on the clipboard) so the dump is integrity-checked before it is applied; leaving it empty is allowed for backups that have no signature, but the dashboard then asks for an explicit "restore anyway" confirmation, because an unsigned dump's contents cannot be verified (see [Security](Security#backup-integrity)). A backup made on a PostgreSQL 17 or newer server cannot be restored onto a 16 server, because its archive format is too new for PostgreSQL 16's tools: the restore is refused with a message that says so, and nothing is changed. A backup made on 16 restores onto 16, 17 and 18
 - **Periodic Backup:** Enable automatic scheduled backups with son/father/grandfather rotation (see backup settings above)
 
 ##### Son/Father/Grandfather Rotation
@@ -596,7 +596,7 @@ outside this compose file (Kubernetes, systemd, your own compose), give it the s
 
 | Configuration | Value | Description |
 |---------------|-------|-------------|
-| **Image** | `postgres:16-alpine` | PostgreSQL 16 on Alpine Linux |
+| **Image** | `postgres:16-alpine` | PostgreSQL 16 on Alpine Linux. The app's backups also work against a 17 or 18 server (an external one through `DATABASE_URL`); the dashboard shows the server's version in its system status and on the Settings backup panel |
 | **Ports** | (none) | Not exposed to the host - reachable only from the `app` container on the compose network |
 | **Command** | `postgres -c log_min_error_statement=panic ...` | Quietened logging (errors only, no checkpoint logs) |
 | **Environment** | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database credentials |
@@ -640,7 +640,7 @@ instead, set `ADMIN_TOKEN` in `.env` before the first start; the box is printed 
 
 ## Dockerfile Configuration
 
-The `Dockerfile` is a three-stage build.
+The `Dockerfile` builds the frontend and the backend in their own stages, takes the PostgreSQL 16 client tools from the official image in another, and assembles the runtime image last.
 
 ### Stage 1: Frontend build
 
@@ -656,10 +656,16 @@ The `Dockerfile` is a three-stage build.
 - Copies the frontend `dist/` from stage 1 into `cmd/server/static/`, the directory the Go binary embeds.
 - **Build command:** `go build -o server ./cmd/server/`, with `-ldflags` stamping the `VERSION` and `COMMIT` build args into the binary. `COMMIT` is passed in because `.git` is excluded from the build context.
 
-### Stage 3: Runtime image
+### PostgreSQL 16 client
 
-- **Base:** `alpine:3.24`, named `runtime` so a cached build can exclude just this stage (`buildx --no-cache-filter=runtime`) and still pick up base-image security patches.
-- Runs `apk upgrade` then installs `ca-certificates`, `postgresql16-client` and `su-exec`.
+- **Base:** the official PostgreSQL 16 image on the runtime's Alpine minor (`postgres:16.<patch>-alpine3.25`). Only its `pg_dump` and `pg_restore` are used: Alpine 3.25 no longer packages a PostgreSQL 16 client.
+- Dependabot keeps this stage on PostgreSQL 16: it may refresh the image but never proposes a newer major, so a newer client cannot land where the app expects version 16. The build gate below catches it if one ever does.
+
+### Runtime image
+
+- **Base:** `alpine:3.25`, named `runtime` so a cached build can exclude just this stage (`buildx --no-cache-filter=runtime`) and still pick up base-image security patches.
+- Runs `apk upgrade` then installs `ca-certificates`, `postgresql18-client`, `su-exec` and the libraries the copied 16 client links against, and copies the PostgreSQL 16 `pg_dump` and `pg_restore` into `/usr/libexec/postgresql16/`. The 18 tools live in `/usr/libexec/postgresql18/`. The build fails unless each tool reports the major its directory names.
+- At every backup and restore the app reads the server's version and picks the client: 16 for a 16 server, 18 for a 17 or 18 server. With no fitting client, or when the server's version cannot be read, the operation fails with a `backup_no_usable_client` error rather than run a client that would write a backup the server cannot restore.
 - Creates a non-root user `appuser` with uid 1000, which matches the typical host user.
 - Copies the server binary to `/app/server` and `docker-entrypoint.sh` to `/usr/local/bin/`, and chowns `/app` to `appuser`.
 - **Exposed port:** `8080`. **Healthcheck:** `wget --spider http://localhost:8080/health`, every 30s with a 10s timeout, a 40s start period and 3 retries.

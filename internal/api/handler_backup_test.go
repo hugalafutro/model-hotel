@@ -38,11 +38,8 @@ func TestCreateBackup_AlreadyInProgress(t *testing.T) {
 	}
 }
 
-// TestCreateBackup_NoPgDump tests the pg_dump not found path
-
-// The pg_dump-missing 412 path is covered deterministically by
-// TestCreateBackup_NoPgDump_ManipulatedPATH; this environment-conditional
-// duplicate that skipped when pg_dump was installed was removed (no skips).
+// The no-usable-client 412 path is covered deterministically by
+// TestCreateBackup_NoUsableClient_CodedBody.
 
 func TestListBackups_EmptyDirectory_Integration(t *testing.T) {
 	h, router := newTestHandlerWithRouter(t)
