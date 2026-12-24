@@ -49,6 +49,7 @@ readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:
 SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project no-dotenv db-image-pinned
+  wal-env wal-args wal-link
   shell-major database-url old-app-image env-file locked no-terminal)
 FAILURE_CASES=(kill truncate disk client mismatch changed late-write damaged one-copy swap sigterm)
 
@@ -880,6 +881,21 @@ refusal_case() {
   db-image-pinned)
     write_override "$IMAGE" '' $'  db:\n    image: postgres:16-alpine'
     ere='postgres:18-alpine' ;;
+  wal-env | wal-args)
+    # The db service asks for a write-ahead log outside the data folder. The one-off server
+    # that builds the new database has no such mount: the log would stay behind in its
+    # container, and the new database could not start after the swap.
+    if [ "$c" = wal-env ]; then
+      write_override "$IMAGE" '' $'  db:\n    environment:\n      POSTGRES_INITDB_WALDIR: /var/lib/postgresql/wal'
+    else
+      write_override "$IMAGE" '' $'  db:\n    environment:\n      POSTGRES_INITDB_ARGS: --data-checksums -X /var/lib/postgresql/wal'
+    fi
+    ere='asks for a write-ahead log outside the data folder' ;;
+  wal-link)
+    # The 16 database itself keeps its write-ahead log behind a symbolic link.
+    docker compose stop -t 60 app db >/dev/null 2>&1 || fail "refusal $c: could not stop the stack"
+    rw_sh <<<'cd /d/pgdata && mv pg_wal pg_wal_inside && ln -s pg_wal_inside pg_wal'
+    ere='pg_wal is a symbolic link' ;;
   shell-major)
     PGUP_ENV=(POSTGRES_MAJOR=16)
     ere='POSTGRES_MAJOR is set in your shell' ;;
@@ -935,7 +951,11 @@ refusal_case() {
     if [ -n "$left" ] || docker network inspect "${P}x_default" >/dev/null 2>&1; then
       fail "refusal $c: the refused run made containers or a network for the project ${P}x"
     fi ;;
-  db-image-pinned | database-url | old-app-image | env-file) write_override ;;
+  db-image-pinned | database-url | old-app-image | env-file | wal-env | wal-args) write_override ;;
+  wal-link)
+    rw_sh <<<'cd /d/pgdata && rm pg_wal && mv pg_wal_inside pg_wal'
+    docker compose up -d >/dev/null 2>&1 || fail "refusal $c: could not start the stack again"
+    wait_health || fail "refusal $c: the app did not come back on the restored data folder" ;;
   shell-major)
     # The configured version was never read: no advice to change it.
     out_lacks 'selects (a PostgreSQL version other than|another PostgreSQL version)' "refusal $c" ;;

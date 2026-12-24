@@ -271,6 +271,12 @@ Every refusal below changes nothing. The app keeps running.
   same value, check that the app works, then run the script again.
 - `.data/pgdata is a symbolic link`, or `.data/pgdata is a separate mount (another disk)`: the
   script can only rename a plain folder. Use [Route 2](#route-2-by-hand).
+- `.data/pgdata/pg_wal is a symbolic link`, or `The db service asks for a write-ahead log
+  outside the data folder`: your `db` service keeps PostgreSQL's write-ahead log in a folder of
+  its own (`POSTGRES_INITDB_WALDIR`, or `--waldir` or `-X` in `POSTGRES_INITDB_ARGS`). The
+  compose file of Model Hotel does not do that; you added it. The script only handles a
+  database that is whole inside `.data/pgdata`. Use [Route 2](#route-2-by-hand) and read its
+  note on this first.
 - `The database in .data/pgdata is already PostgreSQL 18. There is nothing to upgrade.`: you
   are done. It prints the commands that make sure the install runs on 18.
 - `There is no PostgreSQL database in <your folder>/.data/pgdata`: you are in the wrong folder,
@@ -582,6 +588,14 @@ For installs without the repository, such as a two-file install, and for anyone 
 see each step. Every step ends with a check. If a check does not show what it should, stop
 there. Until step 6 your PostgreSQL 16 data is untouched and `docker compose up -d` brings the
 app back. From step 6 on, see [Going back to PostgreSQL 16](#going-back-to-postgresql-16).
+
+**A write-ahead log outside the data folder.** Skip this note unless you changed the `db`
+service to keep the write-ahead log in a folder of its own (`POSTGRES_INITDB_WALDIR`, or
+`--waldir` in `POSTGRES_INITDB_ARGS`, with a mount for it). That folder belongs to the
+PostgreSQL 16 data: 16 cannot start without it, and 18 cannot use it. Before step 7, point
+the mount at a new, empty folder for PostgreSQL 18, and leave the old folder exactly as it
+is. If you go back to 16 by swapping the old data folder back, point the mount back at the
+old folder first.
 
 **1. Stop the app.** The database keeps running.
 

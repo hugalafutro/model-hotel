@@ -335,21 +335,24 @@ new_env() {
 }
 
 # read_facts: what is in .data, through one container: VER (PG_VERSION of pgdata, "link",
-# or empty), OTHERDEV, and HAS[folder]=PG_VERSION (or "link"/"none") of the side folders.
+# or empty), OTHERDEV, WALLINK (pgdata/pg_wal is a symbolic link: the write-ahead log is
+# kept elsewhere) and HAS[folder]=PG_VERSION (or "link"/"none") of the side folders.
 read_facts() {
 	local facts l n v
 	facts=$(fs check 0:0 'cd /d
 		if [ -L pgdata ]; then echo ver=link; elif [ -f pgdata/PG_VERSION ]; then echo "ver=$(cat pgdata/PG_VERSION)"; fi
 		if [ -d pgdata ] && [ "$(stat -c %d .)" != "$(stat -c %d pgdata)" ]; then echo otherdev; fi
+		if [ -L pgdata/pg_wal ]; then echo wallink; fi
 		for n in pgdata-pg16 pgdata-18.new pgdata-16.new pgdata-pg18-rolledback pgdata-pg16-from-dump; do
 			if [ -L "$n" ]; then echo "has $n link"
 			elif [ -e "$n" ]; then echo "has $n $(cat "$n/PG_VERSION" 2>/dev/null || echo none)"; fi
 		done') || return 1
-	VER='' OTHERDEV=0 HAS=()
+	VER='' OTHERDEV=0 WALLINK=0 HAS=()
 	while IFS= read -r l; do
 		case $l in
 		ver=*) VER=${l#ver=} ;;
 		otherdev) OTHERDEV=1 ;;
+		wallink) WALLINK=1 ;;
 		has\ *)
 			read -r _ n v <<<"$l"
 			HAS[$n]=$v
@@ -1039,6 +1042,12 @@ elif [[ -z $VER ]]; then
 elif [[ $VER != "$S" ]]; then
 	die "The database in .data/pgdata is PostgreSQL $VER. This script only moves between 16 and 18." "Follow the wiki page Upgrading PostgreSQL."
 fi
+# A database whose write-ahead log lives outside its data folder is more than the one folder
+# this script renames, checks and keeps.
+WAL_FIX='Follow the manual steps on the wiki page Upgrading PostgreSQL, and read its note on a write-ahead log outside the data folder first.'
+if ((WALLINK)); then
+	die ".data/pgdata/pg_wal is a symbolic link: this database keeps its write-ahead log outside the data folder. This script only handles a database that is whole inside .data/pgdata." "$WAL_FIX"
+fi
 
 at "Guard 4" "nothing in the way from an earlier run"
 rmcmd() { printf '  %s' "$RUNQ rm -rf /d/$1"; }
@@ -1137,6 +1146,16 @@ img=$(image_of "$DB18")
 img=$(image_of "$DB16")
 [[ $img == '"postgres:16-alpine"' ]] || die "With POSTGRES_MAJOR=16 the db service would run image ${img:-none}, not postgres:16-alpine." "$fix"
 [[ $(envval "$dbenv" PGDATA) == "\"$MNT\"" ]] || die "The db service does not set PGDATA=$MNT." "$fix"
+# The new database is built by a one-off server that gets the db service's POSTGRES_*
+# settings and one mount, the new data folder. Told to keep the write-ahead log elsewhere,
+# it would write that log into its own container, and the log would be gone at the swap.
+for j in "$DB16" "$DB18"; do
+	e=$(envblock "$j")
+	w=$(envval "$e" POSTGRES_INITDB_WALDIR)
+	if [[ (-n $w && $w != '""' && $w != null) || $(envval "$e" POSTGRES_INITDB_ARGS) =~ (^|[^A-Za-z0-9])(-[A-Za-z]*X|--wald) ]]; then
+		die "The db service asks for a write-ahead log outside the data folder (POSTGRES_INITDB_WALDIR, or --waldir or -X in POSTGRES_INITDB_ARGS). This script only handles a database that is whole inside .data/pgdata." "$WAL_FIX"
+	fi
+done
 for j in "$DB16" "$DB18"; do # m keeps the 18 mount for guard 7
 	m=$(mount_of "$j") || die "The db service mounts nothing at $MNT." "$fix"
 	if [[ ${m%% *} == '"bind"' && ${m#* } != "\"$DATA/pgdata\"" && ${m#* } != "\"$PHYS/.data/pgdata\"" ]]; then
