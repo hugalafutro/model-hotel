@@ -7,7 +7,10 @@
 # docker-compose.yml and scripts/pg-upgrade.sh from this repository, a .env with
 # fake secrets, and a docker-compose.override.yml that gives the app the image
 # under test (no build, no pull). Its compose project is mh-pgup-<scenario>-<pid>,
-# exported as COMPOSE_PROJECT_NAME, so it never touches another stack. The stack
+# exported as COMPOSE_PROJECT_NAME, so it never touches another stack. The script
+# itself, and every command it prints, get the project the way an operator's would:
+# from .env in most scenarios, from the shell (COMPOSE_PROJECT_NAME and COMPOSE_FILE)
+# in the others, where each printed command must carry both. The stack
 # starts on PostgreSQL 16, gets recognisable rows, and then the scenario drives
 # the script the way an operator would and checks the result against the running
 # app and the folders on disk. Faults are injected from outside: a docker or df
@@ -45,9 +48,9 @@ readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:
 
 SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
-REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container db-image-pinned
+REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project no-dotenv db-image-pinned
   shell-major database-url old-app-image env-file locked no-terminal)
-FAILURE_CASES=(kill truncate disk client mismatch changed damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk client mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -128,21 +131,25 @@ note_volumes() {
 }
 
 # teardown PROJECT FOLDER: removes one fixture's containers, networks, volumes and
-# folder. Only names this run made: the project carries this run's pid.
+# folder. Only names this run made: the project carries this run's pid. PROJECT with
+# an x at its end is the "other project" of refusals/other-project: nothing may exist
+# under it, and what a script that did not refuse made there is removed too.
 teardown() {
-  local p=$1 fx=$2 ids n
+  local p=$1 fx=$2 ids n q
   [[ $p == mh-pgup-*-$$ && $fx == "$TMP_ROOT"/mh-pgup-* ]] || return 0
   note_volumes "$p" "$fx"
   if [ -f "$fx/docker-compose.yml" ]; then
     (cd "$fx" && COMPOSE_PROJECT_NAME=$p "$REAL_DOCKER" compose down -v --remove-orphans -t 10) >/dev/null 2>&1 || true
   fi
-  ids=$({ "$REAL_DOCKER" ps -aq --filter "label=com.docker.compose.project=$p"; "$REAL_DOCKER" ps -aq --filter "name=$p-pgup-"; } | sort -u)
-  if [ -n "$ids" ]; then
-    # shellcheck disable=SC2086 # one id per word
-    "$REAL_DOCKER" rm -f -v $ids >/dev/null 2>&1 || true
-  fi
-  for n in $("$REAL_DOCKER" network ls -q --filter "label=com.docker.compose.project=$p"); do
-    "$REAL_DOCKER" network rm "$n" >/dev/null 2>&1 || true
+  for q in "$p" "${p}x"; do
+    ids=$({ "$REAL_DOCKER" ps -aq --filter "label=com.docker.compose.project=$q"; "$REAL_DOCKER" ps -aq --filter "name=$q-pgup-"; } | sort -u)
+    if [ -n "$ids" ]; then
+      # shellcheck disable=SC2086 # one id per word
+      "$REAL_DOCKER" rm -f -v $ids >/dev/null 2>&1 || true
+    fi
+    for n in $("$REAL_DOCKER" network ls -q --filter "label=com.docker.compose.project=$q"); do
+      "$REAL_DOCKER" network rm "$n" >/dev/null 2>&1 || true
+    done
   done
   if [ -f "$fx/work/volumes" ]; then
     sort -u "$fx/work/volumes" | while read -r n; do
@@ -172,6 +179,10 @@ LOCKER='' SC='' SC_DIR='' FX='' QFX='' P='' TAG='' SENTINEL='' SEED_FP='' ENV_OR
 OUT='' RC=0 RUNS=0 DUMP='' SUBCASES='' WATCHER=''
 PRE_INO16='' PRE_INO18='' PRE_LOGS=''
 PGUP_ENV=()
+# How the script learns the compose project (see fixture_up): SCRIPT_ENV is what env gets in
+# front of the script, DCP the "docker compose" every printed command must start with.
+SELECT_VIA=dotenv OVERRIDE_FILE=docker-compose.override.yml DCP='docker compose'
+SCRIPT_ENV=()
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 
@@ -243,7 +254,7 @@ snapshot() {
     echo "## networks"
     { docker network ls --format '{{.Name}}' | grep -- "^${P}_" | sort; } || true
     echo "## files"
-    (cd "$FX" && sha256sum .env docker-compose.yml docker-compose.override.yml)
+    (cd "$FX" && sha256sum .env docker-compose.yml "$OVERRIDE_FILE")
     echo "## data"
     ro_sh <<'SH'
 cd /d
@@ -372,7 +383,7 @@ write_override() { # [APP IMAGE] [EXTRA LINES UNDER app] [EXTRA SERVICES]
     printf 'services:\n  app:\n    image: "%s"\n    build: !reset null\n    pull_policy: never\n' "${1:-$IMAGE}"
     [ -z "${2:-}" ] || printf '%s\n' "$2"
     [ -z "${3:-}" ] || printf '%s\n' "$3"
-  } >"$FX/docker-compose.override.yml"
+  } >"$FX/$OVERRIDE_FILE"
 }
 
 # check_config: the project name is ours, the app runs the image under test, and
@@ -384,6 +395,11 @@ check_config() {
     and (.services.app | has("build") | not) and .services.app.pull_policy == "never"
     and all(.services.app.ports[]; .host_ip == "127.0.0.1")' <<<"$j" >/dev/null ||
     fail "the compose configuration in $FX is not the expected one (project, app image, build, port)"
+  # The script and the printed commands run without the harness's variables.
+  if [ "$SELECT_VIA" = dotenv ]; then
+    [ "$(env -u COMPOSE_PROJECT_NAME docker compose config --format json | jq -r .name)" = "$P" ] ||
+      fail "without COMPOSE_PROJECT_NAME in the shell, compose does not read the project $P from .env"
+  fi
 }
 
 # fixture_up [fixed16|current] [ROWS]: a stack on PostgreSQL 16 with seeded rows.
@@ -394,6 +410,22 @@ fixture_up() {
   P="mh-pgup-$SC-$$"
   echo "$P $FX" >>"$RUN_DIR/fixtures"
   export COMPOSE_PROJECT_NAME=$P
+  # Most deployments name nothing in the shell: the project comes from the folder or from
+  # .env, and the printed commands are plain. Three scenarios select the project and a second
+  # compose file through the shell instead: there every printed command must carry both, or
+  # it reaches another project (and the app image of the second file is missing).
+  case $SC in
+  roundtrip-folder | failures | after-swap)
+    SELECT_VIA=shell OVERRIDE_FILE=compose.harness.yml
+    export COMPOSE_FILE=docker-compose.yml:$OVERRIDE_FILE
+    DCP="env COMPOSE_PROJECT_NAME=$P COMPOSE_FILE=$COMPOSE_FILE docker compose"
+    SCRIPT_ENV=()
+    ;;
+  *)
+    SELECT_VIA=dotenv OVERRIDE_FILE=docker-compose.override.yml DCP='docker compose'
+    SCRIPT_ENV=(-u COMPOSE_PROJECT_NAME)
+    ;;
+  esac
   QFX=$(printf %q "$FX")
   mkdir "$FX/scripts" "$FX/work"
   cp "$SCRIPT_SRC" "$FX/scripts/pg-upgrade.sh"
@@ -417,6 +449,7 @@ POSTGRES_PASSWORD=$PG_PASSWORD
 ADMIN_TOKEN=$ADMIN_TOKEN
 HOST_PORT=127.0.0.1:
 EOF
+  [ "$SELECT_VIA" != dotenv ] || printf 'COMPOSE_PROJECT_NAME=%s\n' "$P" >>"$FX/.env"
   ENV_ORIG=$FX/work/env.orig ENV_BASE=$FX/work/env.base
   cp "$FX/.env" "$ENV_ORIG"
   grep -vE "$ENV_RE" "$ENV_ORIG" >"$ENV_BASE"
@@ -453,7 +486,7 @@ pgup() {
   log "run: scripts/pg-upgrade.sh $* ${PGUP_ENV[*]}"
   RC=0
   note_volumes
-  (cd "$FX" && exec env "${PGUP_ENV[@]}" timeout -k 30 "$SCRIPT_TIMEOUT" ./scripts/pg-upgrade.sh "$@") </dev/null >"$OUT" 2>&1 || RC=$?
+  (cd "$FX" && exec env "${SCRIPT_ENV[@]}" "${PGUP_ENV[@]}" timeout -k 30 "$SCRIPT_TIMEOUT" ./scripts/pg-upgrade.sh "$@") </dev/null >"$OUT" 2>&1 || RC=$?
   note_volumes
   log "exit $RC ($OUT)"
   sed 's/^/    | /' "$OUT"
@@ -508,7 +541,7 @@ pty_pgup() { # LABEL ANSWER... -- ARGS...
   log "run on a pseudo-terminal: scripts/pg-upgrade.sh (answers: $*)"
   RC=0
   note_volumes
-  (cd "$FX" && PTY_TIMEOUT=$SCRIPT_TIMEOUT exec python3 -c "$PTY_PY" "$@") </dev/null >"$OUT" 2>&1 || RC=$?
+  (cd "$FX" && exec env "${SCRIPT_ENV[@]}" "PTY_TIMEOUT=$SCRIPT_TIMEOUT" python3 -c "$PTY_PY" "$@") </dev/null >"$OUT" 2>&1 || RC=$?
   note_volumes
   log "exit $RC ($OUT)"
   sed 's/^/    | /' "$OUT"
@@ -533,11 +566,13 @@ printed_block() {
 printed_line() { { grep -m 1 -E -- "$2" "$1" || true; } | sed 's/^ *//'; }
 
 # run_printed: runs the commands on stdin exactly as printed, in the fixture,
-# after checking each one only reaches this fixture.
+# after checking each one only reaches this fixture. They run without the
+# harness's COMPOSE_PROJECT_NAME and COMPOSE_FILE, as in a terminal opened later:
+# a compose command must find the project by itself ($DCP).
 printed_ok() { # LINE: only commands that reach nothing but this fixture
   case $1 in
   "cd $QFX") ;;
-  "docker compose "*) ;;
+  "$DCP "*) ;;
   "docker run --rm --mount type=bind,src=$QFX/.data,dst=/d $IMG16 "*) ;;
   *) fail "refusing to run a printed command of an unexpected shape: $1" ;;
   esac
@@ -553,7 +588,7 @@ run_printed() {
   log "running the printed commands:"
   printf '%s\n' "$script" | sed 's/^/    $ /'
   note_volumes
-  (cd "$FX" && bash -c "$script") 2>&1 | sed 's/^/    > /' || fail "the printed commands failed"
+  (cd "$FX" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash -c "$script") 2>&1 | sed 's/^/    > /' || fail "the printed commands failed"
   note_volumes
 }
 # paste_printed: runs the commands on stdin one line at a time, as a paste into an
@@ -570,7 +605,7 @@ paste_printed() {
     printed_ok "$line"
     printf '    $ %s\n' "$line"
     note_volumes
-    (cd "$FX" && bash -c "$line") </dev/null 2>&1 | sed 's/^/    > /' || PASTE_FAILED=$((PASTE_FAILED + 1))
+    (cd "$FX" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash -c "$line") </dev/null 2>&1 | sed 's/^/    > /' || PASTE_FAILED=$((PASTE_FAILED + 1))
   done
   note_volumes
 }
@@ -819,7 +854,7 @@ sc_check_only() {
 }
 
 refusal_case() {
-  local c=$1 ere args=(--yes)
+  local c=$1 ere left args=(--yes)
   log "== refusal case: $c"
   case $c in
   leftover-pg16)
@@ -831,6 +866,17 @@ refusal_case() {
   leftover-container)
     docker create --name "$P-pgup-check" "$IMG16" true >/dev/null
     ere="$P-pgup-check" ;;
+  other-project)
+    # The stack runs as project $P and the script is told another name, as after a lost
+    # -p flag or under sudo: started there, it would run a second server on the same files.
+    # With 18 named in .env, a refusal usually ends with advice to start the stack on the
+    # version the data has. Here that advice would start the second server: it must not print.
+    printf 'POSTGRES_MAJOR=18\n' >>"$FX/.env"
+    PGUP_ENV=("COMPOSE_PROJECT_NAME=${P}x")
+    ere="not part of the compose project this run reads [(]${P}x[)]: it belongs to the compose project ${P}[.]" ;;
+  no-dotenv)
+    PGUP_ENV=(COMPOSE_DISABLE_ENV_FILE=1)
+    ere='COMPOSE_DISABLE_ENV_FILE is set' ;;
   db-image-pinned)
     write_override "$IMAGE" '' $'  db:\n    image: postgres:16-alpine'
     ere='postgres:18-alpine' ;;
@@ -881,6 +927,14 @@ refusal_case() {
     [ -n "$(printed_line "$OUT" 'rm -rf /d/pgdata-18\.new$')" ] || fail "refusal $c: no delete command printed"
     rw_sh <<<'rmdir /d/pgdata-18.new' ;;
   leftover-container) docker rm -f -v "$P-pgup-check" >/dev/null ;;
+  other-project)
+    cp "$ENV_ORIG" "$FX/.env"
+    out_lacks ' up -d' "refusal $c (no advice to start the stack under the other name)"
+    # The snapshot only sees this project: nothing may exist under the other name either.
+    left=$(docker ps -aq --filter "label=com.docker.compose.project=${P}x")
+    if [ -n "$left" ] || docker network inspect "${P}x_default" >/dev/null 2>&1; then
+      fail "refusal $c: the refused run made containers or a network for the project ${P}x"
+    fi ;;
   db-image-pinned | database-url | old-app-image | env-file) write_override ;;
   shell-major)
     # The configured version was never read: no advice to change it.
@@ -959,6 +1013,10 @@ sc_startup_guard() {
   done
   grep -q 'refusing to start' <<<"$(docker logs --since "$since" "$app" 2>&1)" || fail "the app logged no refusal on an empty database"
   grep -q 'ALLOW_EMPTY_DATABASE' <<<"$(docker logs --since "$since" "$app" 2>&1)" || fail "the refusal does not name ALLOW_EMPTY_DATABASE"
+  for ((i = 0; i < 30; i++)); do # the refusal is logged a moment before the process exits
+    [ "$(docker inspect -f '{{.RestartCount}} {{.State.ExitCode}}' "$app")" != "0 0" ] && break
+    sleep 1
+  done
   [ "$(docker inspect -f '{{.RestartCount}} {{.State.ExitCode}}' "$app")" != "0 0" ] || fail "the app did not exit"
   [ "$(psql_db <<<"SELECT to_regclass('public.schema_migrations') IS NULL;")" = t ] ||
     fail "the refused start created schema_migrations in the empty database"
@@ -978,6 +1036,19 @@ sc_upgrade() {
   pgup upgrade --yes
   assert_upgraded
   out_has 'Set with ALTER SYSTEM on the 16 server.*work_mem' "upgrade (names the server settings it did not carry over)"
+  # The printed way back, pasted without its stop line (as when the stop failed, or reached
+  # another compose project): the folder command must refuse under the running server, and
+  # the lines after it must leave the deployment as it is.
+  snapshot "$FX/work/l0"
+  paste_printed < <(printed_block "$OUT" 'The same by hand, without those checks' para | grep -v ' stop -t 300 app db$') >"$SC_DIR/live-paste.out" 2>&1
+  sed 's/^/    /' "$SC_DIR/live-paste.out"
+  snapshot "$FX/work/l1"
+  [ "$PASTE_FAILED" = 2 ] || fail "the way back pasted without the stop: $PASTE_FAILED lines failed, want 2 (the folder command and the .env command)"
+  grep -q 'Nothing was moved: PostgreSQL is running on [.]data/pgdata' "$SC_DIR/live-paste.out" ||
+    fail "the folder command did not say that PostgreSQL is still running"
+  grep -q '[.]env not changed' "$SC_DIR/live-paste.out" || fail "the .env command did not refuse after the folder command refused"
+  same_snapshot "$FX/work/l0" "$FX/work/l1" "the way back pasted without the stop"
+  assert_on 18 18
   snapshot "$FX/work/s0"
   pgup rerun --yes
   snapshot "$FX/work/s1"
@@ -1378,6 +1449,24 @@ case " $* " in
 esac
 EOF
     pgup fail-changed --yes ;;
+  late-write)
+    # A program writes after the fingerprint of 16 was read, at the moment of the stop,
+    # when no session check can see it any more. The script must notice it on the stopped
+    # data, read the database again, and then find that the dump lacks the row.
+    ere='STOPPED at Step 14: The new 18 database differs from the 16 one'
+    docker_shim <<'EOF'
+case " $* " in
+*" compose stop -t 300 db "*)
+  if [ ! -e "$MARK" ]; then
+    "$real" compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+      <<<"INSERT INTO settings (key, value) VALUES ('pgup_late_write', 'x') ON CONFLICT (key) DO UPDATE SET value = settings.value || 'x';" || exit 98
+    : >"$MARK"
+  fi ;;
+esac
+EOF
+    pgup fail-late-write --yes
+    out_has 'changed after its fingerprint was read' "failure late-write (noticed on the stopped data)"
+    out_has 'tbl[|]public[.]settings[|]' "failure late-write (the difference is the settings table)" ;;
   damaged)
     # Both copies of the checked dump change after the check, just before the
     # restore into 18: the checksum test right before the restore must stop it.
@@ -1423,11 +1512,13 @@ EOF
     RUNS=$((RUNS + 1))
     OUT=$SC_DIR/$(printf %02d "$RUNS")-fail-sigterm.out
     log "run in the background: scripts/pg-upgrade.sh --yes (SIGTERM during the restore)"
-    # timeout --foreground passes the TERM on to the script alone (not to its
-    # docker children) and exits with the script's status.
-    (cd "$FX" && exec timeout --foreground -k 30 "$SCRIPT_TIMEOUT" ./scripts/pg-upgrade.sh --yes) </dev/null >"$OUT" 2>&1 &
+    # The TERM goes to the script itself, never to timeout: a signalled timeout reports
+    # the script's status in GNU coreutils and 124 in uutils (Ubuntu 26.04). The wrapper
+    # shell writes its pid down and then becomes the script, so the pid is the script's.
+    rm -f "$FX/work/script.pid"
+    (cd "$FX" && exec env "${SCRIPT_ENV[@]}" timeout -k 30 "$SCRIPT_TIMEOUT" sh -c 'echo "$$" >work/script.pid; exec ./scripts/pg-upgrade.sh --yes') </dev/null >"$OUT" 2>&1 &
     spid=$!
-    when_restoring kill -TERM "$spid"
+    when_restoring sh -c 'kill -TERM "$(cat "$1")"' sh "$FX/work/script.pid"
     RC=0
     wait "$spid" || RC=$?
     stop_watcher
@@ -1449,7 +1540,7 @@ EOF
   # A run that got past the dump keeps it, twice, as checked.
   line=$(grep -m 1 -oE 'A checked dump of the 16 database: [.]data/backups/[^ ]+' "$OUT" || true)
   case $c in
-  kill | mismatch | changed | swap | sigterm) [ -n "$line" ] || fail "failure $c: the output does not name the checked dump" ;;
+  kill | mismatch | changed | late-write | swap | sigterm) [ -n "$line" ] || fail "failure $c: the output does not name the checked dump" ;;
   damaged | one-copy) [ -z "$line" ] || fail "failure $c: a dump that failed its check is called checked" ;;
   esac
   if [ -n "$line" ]; then

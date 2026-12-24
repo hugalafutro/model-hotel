@@ -182,6 +182,13 @@ server of your own (`DATABASE_URL`), this page does not apply.
   never touches it directly: it renames and copies folders through short-lived
   `postgres:16-alpine` containers. If it ever asks you to delete a folder, it prints a
   `docker run ...` command for that too.
+- **The same compose settings as the running stack.** If you start the stack with
+  `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` or `COMPOSE_PROFILES` set in your shell, run the
+  script with the same values. Every command it prints then starts with them, as in
+  `env COMPOSE_FILE=docker-compose.yml:extra.yml docker compose up -d`, so the command also
+  works later, in a terminal where the variable is not set. This page writes the short form,
+  `docker compose ...`. The script does not know about a `-p` or `-f` option you type by
+  hand: use the variables, or `.env`, instead.
 - **A terminal you can keep open.** On a server you reach over SSH, start `tmux` or `screen`
   first. If the connection drops in the middle, the run stops and the app stays down until you
   run the commands the script printed (they are also in its log). The script warns you when
@@ -197,8 +204,8 @@ scripts/pg-upgrade.sh --check
 ```
 
 `--check` changes nothing and does not stop the app. It prints one line per check
-(`Guard 1` to `Guard 7`). When every check passes, it shows the plan and ends with
-`All checks passed. Nothing was changed.`
+(`Guard 1` to `Guard 7`). When every check passes, it ends with
+`All checks passed. Nothing was changed.` The plan is printed by the real run, before it asks.
 
 When a check fails, the script stops at once. It prints `REFUSED at Guard N:` (or
 `REFUSED at the final checks:`), the reason, what to do, and `Nothing was changed.` For
@@ -236,6 +243,20 @@ Every refusal below changes nothing. The app keeps running.
 - `POSTGRES_MAJOR is set in your shell`: a value set in your shell overrides `.env`. Run
   `unset POSTGRES_MAJOR` (and remove it from your shell profile).
 - `COMPOSE_ENV_FILES is set`: unset it and keep your settings in `.env`.
+- `COMPOSE_DISABLE_ENV_FILE is set`: with it, `docker compose` does not read `.env`, the file
+  in which the script sets the PostgreSQL version. Unset it.
+- `COMPOSE_FILE is set in your shell to a value that this script cannot print safely` (or the
+  same for `COMPOSE_PROJECT_NAME`, `COMPOSE_PROFILES` or `COMPOSE_PATH_SEPARATOR`): the value
+  holds a character such as a quote or a `$`. Put the variable in `.env` instead, where
+  `docker compose` reads it too, and unset it in the shell.
+- `The container <name> uses the data folder .data/pgdata, but it is not part of the compose
+  project this run reads`: the stack was started under another project name than the one the
+  script sees, for example with `docker compose -p <name>`, or with `COMPOSE_PROJECT_NAME`
+  set in a shell while this one lacks it (`sudo` drops such variables). Going on would start
+  a second database server on the same files. Run the script with the same
+  `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` the stack was started with, or put them in
+  `.env`. If the container is a leftover that nothing uses, remove it with the printed
+  `docker rm` command.
 - `docker compose config failed`: the compose files or `.env` have an error. Fix them until
   `docker compose config` works.
 - `A container named <project>-pgup-<name> is left from an earlier run`: a helper container
@@ -481,8 +502,11 @@ If a command fails in a way the script did not expect, the line reads
 messages above say why.` If you press Ctrl-C, it reads `Interrupted at Step N.` Both print the
 same way back. The commands it prints are safe to paste as a block: each one checks the
 folder it is about to touch first, and a line that does not fit the folders as they are
-refuses with a short message and changes nothing. If you see such a refusal, stop and read
-the lines above it before you run anything else.
+refuses with a short message and changes nothing. A command that renames a data folder also
+refuses while a database server still runs on it: `Nothing was moved: PostgreSQL is running
+on .data/pgdata, or crashed there.` That means the `stop` line before it did not stop the
+database. If you see such a refusal, stop and read the lines above it before you run
+anything else.
 
 Common stops before the swap:
 
@@ -495,6 +519,14 @@ Common stops before the swap:
   needs twice the database size plus the size of the backup (`Not enough free space left for a
   second copy of the dump and the new database.`). Free up space on the disk that holds
   `.data`, bring the app back with the printed commands, then run the script again.
+- **Step 11, the database kept changing.** Just before it stops PostgreSQL 16, the script
+  records the fingerprint, and then checks on the stopped data that nothing was written after
+  it. When something was, it says `The 16 database changed after its fingerprint was read`,
+  starts the database once more and reads the fingerprint again. That is normal now and then:
+  PostgreSQL's own background maintenance (autovacuum) writes too. After three such rounds it
+  stops with `The 16 database kept changing while it should be idle`. Your 16 data is
+  untouched. Bring the app back with the printed commands, make sure nothing but the app uses
+  the database, wait a few minutes, then run the script again.
 - **Step 11 or 13, a copy of the dump went bad.** `The copy of the dump in ... does not match
   the checksum taken minutes ago (damaged or changed). The upgrade goes on only with both
   copies intact.` A file that changes by itself within minutes points at a failing disk, or
@@ -505,11 +537,12 @@ Common stops before the swap:
 - **Step 14, the fingerprints differ.** `The new 18 database differs from the 16 one`. Nothing
   was swapped. `.data/pgdata-18.new` is kept for inspection. Bring the app back with the
   printed commands. The lines above the stop, and the log file, show which tables differ.
-  Find out why before you try again.
+  The usual cause is a program that wrote to the database after the dump was made: the dump
+  then lacks that change. Find and stop that program before you try again.
 - **Step 15, the folders were not swapped.** `Did not swap the data folders: one was not in
   the expected state ... Both folders are as they were.` The usual cause is a PostgreSQL that
   crashed earlier and was never stopped cleanly. Start it once and stop it cleanly
-  (`docker compose up -d db`, then `docker compose stop db`), bring the app back with the
+  (`docker compose up -d db`, then `docker compose stop -t 300 db`), bring the app back with the
   printed commands, then run the script again.
 
 ### If it stops at or after the swap (exit 3)
@@ -637,6 +670,13 @@ step 11). If `mv` says `Directory not empty`, that name is taken: pick another.
 
 ```bash
 docker compose stop db
+docker compose ps
+```
+
+`docker compose ps` must list neither `db` nor `app`. If it still lists one, the stop did not
+work: do not go on, a folder must never move under a running database. Then:
+
+```bash
 mv -T .data/pgdata .data/pgdata-pg16
 ls .data
 ```
@@ -1101,10 +1141,13 @@ the stack and look at the folders:
 
 ```bash
 docker compose stop app db
+docker compose ps
 ls .data
 ```
 
-`ls` shows `pgdata-pg16`, and usually `pgdata` (the PostgreSQL 18 data). If it also shows
+`docker compose ps` must list neither `app` nor `db`. If it still lists one, the stop did not
+work: do not rename anything, a folder must never move under a running database. `ls` shows
+`pgdata-pg16`, and usually `pgdata` (the PostgreSQL 18 data). If it also shows
 `pgdata-pg18-rolledback` from an earlier attempt, use another name, such as
 `pgdata-pg18-rolledback-2`, in the next command.
 
@@ -1155,11 +1198,30 @@ sha256sum .data/pg16-backup/pre-pg18.dump
 It prints the same number you wrote down in Route 2 step 4. If the number differs, use the copy
 in `.data/pg16-backup-copy/pre-pg18.dump` instead, and check its number the same way.
 
+The script's backup and its checksum can be read only by the owner of `.data`. If
+`sha256sum` says `Permission denied`, read both through a one-off container, with the real
+file name in place of `<name>`:
+
+```bash
+docker run --rm -v "$PWD/.data:/d:ro" alpine sh -c 'cd /d/backups && sha256sum <name>; cat /d/pg-upgrade/<name>.sha256'
+```
+
+It prints two lines, and both must start with the same number. If they differ, use the second
+copy: write `cd /d/pg-upgrade` in place of `cd /d/backups`, here and in the restore command
+below.
+
 Then stop the stack and set the PostgreSQL 18 folder aside (if `.data/pgdata-pg18-rolledback`
 already exists, use another name):
 
 ```bash
 docker compose stop app db
+docker compose ps
+```
+
+`docker compose ps` must list neither `app` nor `db`. If it still lists one, the stop did not
+work: do not go on. Then:
+
+```bash
 mv -T .data/pgdata .data/pgdata-pg18-rolledback
 ls .data
 ```
@@ -1192,6 +1254,13 @@ It prints a version that starts with `16.`. If it starts with `18.`, `.env` stil
 
 ```bash
 docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction --no-password' < .data/pg16-backup/pre-pg18.dump && echo RESTORE OK
+```
+
+If the shell says `Permission denied` for the backup file (the script's backup can be read
+only by the owner of `.data`), feed the file in through a one-off container instead:
+
+```bash
+docker run --rm -v "$PWD/.data:/d:ro" alpine sh -c 'cd /d/backups && cat <name>' | docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction --no-password' && echo RESTORE OK
 ```
 
 It prints `RESTORE OK`. If it prints an error instead, nothing was restored: do not start the

@@ -589,8 +589,11 @@ image.
 `scripts/ci/test-pg-upgrade.sh` tests `scripts/pg-upgrade.sh` from the outside, the way an operator
 runs it. Each scenario builds a throwaway stack from `docker-compose.yml`, a `.env` with fake
 secrets and an override that gives the app the image under test (no build, no pull). Its compose
-project is `mh-pgup-<scenario>-<pid>`, so it never touches another stack. The stack starts on
-PostgreSQL 16 with recognisable rows; the scenario then runs the script and checks the running app
+project is `mh-pgup-<scenario>-<pid>`, so it never touches another stack. Most scenarios give the
+script that name through `.env`; three give it, and a second compose file, through
+`COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` in the shell. Every command the script prints is run
+again without those variables, so a printed command that lost its project fails the test. The
+stack starts on PostgreSQL 16 with recognisable rows; the scenario then runs the script and checks the running app
 and the folders on disk. Faults come from outside: a `docker` or `df` wrapper first on `PATH`, a
 signal, a killed container, folders made in advance.
 
@@ -618,8 +621,8 @@ so they only get a warning, and an image built on another branch is not noticed.
 
 The host needs docker with compose, `curl`, `jq`, `python3` (the pseudo-terminal cases use it to
 answer the script's questions), `timeout`, `sha256sum` and `flock`; the harness checks for all of
-them before it starts. There are 14 scenarios. A full run takes about 23 minutes on the
-development machine. The logs of each scenario stay in the folder printed at the end.
+them before it starts. There are 14 scenarios. A full run takes about 15 minutes on a
+GitHub runner and about 23 on a slower machine. The logs of each scenario stay in the folder printed at the end.
 
 `make shellcheck` runs the same pinned shellcheck image over `scripts/*.sh` and `scripts/ci/*.sh`
 as the `Workflow Lint` job.
@@ -629,7 +632,7 @@ It runs whenever the build succeeded (even after the smoke test or the vulnerabi
 and the `pgupgrade` surface of `.github/actions/changed-surfaces` matched: the upgrade script or
 its harness, `docker-compose.yml`, the image's build files, `go.mod`/`go.sum`,
 `cmd/server/`, `internal/db`, `internal/admin`, `internal/config`, the backup files and
-`internal/api/system.go` in `internal/api`, or `ci.yml` itself. The step has a 75-minute timeout. When it fails, the logs of every
+`internal/api/system.go` in `internal/api`, or `ci.yml` itself. The step has a 45-minute timeout. When it fails, the logs of every
 scenario are uploaded as the `pg-upgrade-test-logs` artifact of the run.
 
 ### Git Hooks

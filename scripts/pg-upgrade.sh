@@ -147,16 +147,31 @@ die() {
 }
 
 QROOT=$(printf '%q' "$ROOT")
+# DCQ: "docker compose" as the printed commands spell it. Guard 1 adds the compose selection
+# found in the shell (COMPOSE_FILE and the like) in front of it.
+DCQ='docker compose'
 MOUNT_DATA="type=bind,src=$DATA,dst=/d"
 QMOUNT="type=bind,src=$QROOT/.data,dst=/d"
 RUNQ="docker run --rm --mount $QMOUNT $IMG16"
 # Printed recovery commands. Each checks the folders first, so it cannot nest or lose one.
+# live_check FOLDER...: sh text that refuses while PostgreSQL runs on a folder (or crashed
+# there): the folder then holds a postmaster.pid. The commands are pasted one by one, so a
+# stop that failed, or that reached another compose project, must not let a folder move
+# under a running server.
+live_check() {
+	local f how
+	for f in "$@"; do
+		how='Stop the server that uses it, cleanly, first.'
+		if [[ $f == pgdata ]]; then how='Stop the deployment first (the stop line above); after a crash, start it once and stop it again.'; fi
+		printf '%s' "if [ -e $f/postmaster.pid ]; then echo \"Nothing was moved: PostgreSQL is running on .data/$f, or crashed there. $how\"; exit 1; fi; "
+	done
+}
 # mv_cmd FOLDER MAJOR: FOLDER becomes .data/pgdata, only if .data/pgdata is missing.
-mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test ! -e pgdata; test ! -L pgdata; test \"\$(cat $1/PG_VERSION)\" = $2; mv $1 pgdata'"; }
+mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test ! -e pgdata; test ! -L pgdata; test \"\$(cat $1/PG_VERSION)\" = $2; $(live_check "$1")mv $1 pgdata'"; }
 # back_cmd KEEP MAJOR PARK LIVE: KEEP becomes .data/pgdata again; the current one, which must
 # be PostgreSQL LIVE, is parked as PARK. The check on LIVE refuses commands kept from an
 # earlier round trip: by then .data/pgdata is the other version, and another database.
-back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test \"\$(cat $1/PG_VERSION)\" = $2; test ! -e $3; test ! -L $3; if [ -e pgdata ] || [ -L pgdata ]; then test ! -L pgdata; test \"\$(cat pgdata/PG_VERSION)\" = $4; mv pgdata $3; fi; test ! -e pgdata; mv $1 pgdata'"; }
+back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test \"\$(cat $1/PG_VERSION)\" = $2; test ! -e $3; test ! -L $3; $(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then test ! -L pgdata; test \"\$(cat pgdata/PG_VERSION)\" = $4; mv pgdata $3; fi; test ! -e pgdata; mv $1 pgdata'"; }
 LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VERSION\" 2>&1)\"; done'"
 # major_cmd MAJOR: set POSTGRES_MAJOR=MAJOR in .env, only when .data/pgdata holds that major.
 # The commands are pasted line by line, so a folder command that refused does not stop the
@@ -360,16 +375,16 @@ folder_menu() {
 		v=${HAS[$n]-}
 		if [[ $v != 16 && $v != 18 ]]; then continue; fi
 		printf '\n%s\n' "- .data/$n ($(describe "$n")):"
-		cmd "cd $QROOT" "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "docker compose up -d"
+		cmd "cd $QROOT" "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "$DCQ up -d"
 	done
 }
 # pair_menu: the same for the two folders of this run, written before the swap.
 pair_menu() {
 	printf '%s\n' "If .data/pgdata is missing, the swap was cut off half way. Nothing is lost. Either go" \
 		"back to the PostgreSQL $S data (.data/$KEEP, $(describe "$KEEP")):"
-	cmd "cd $QROOT" "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "docker compose up -d"
+	cmd "cd $QROOT" "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "$DCQ up -d"
 	printf '%s\n' "or go forward with the PostgreSQL $T data (.data/$NEWDIR, $(describe "$NEWDIR")):"
-	cmd "cd $QROOT" "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "docker compose up -d"
+	cmd "cd $QROOT" "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "$DCQ up -d"
 }
 
 # back_cmds: after the swap, the exact commands back to the data this run replaced.
@@ -385,7 +400,7 @@ back_cmds() {
 		cmd "$RUNQ rm -rf /d/$PARK"
 		printf '%s\n' "Then:"
 	fi
-	cmd "cd $QROOT" "docker compose stop app db" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "docker compose up -d"
+	cmd "cd $QROOT" "$DCQ stop -t 300 app db" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "$DCQ up -d"
 	if [[ $MODE == upgrade ]]; then
 		printf '%s\n' "Lost by going back: everything written on 18 since the upgrade (request logs, usage" \
 			"and spend, audit rows, app logs, passkeys enrolled, config changes on a standalone" \
@@ -444,20 +459,20 @@ way_back() {
 		if [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((VER_READ)) && [[ $VER == "$S" ]]; then
 			printf '%s\n' "Your configuration selects another PostgreSQL version, but the data is $S, so the" \
 				"database cannot start that way. To run on $S:"
-			cmd "cd $QROOT" "$(major_cmd "$S")" "docker compose up -d"
+			cmd "cd $QROOT" "$(major_cmd "$S")" "$DCQ up -d"
 		elif [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((!VER_READ)); then
 			printf '%s\n' "Your configuration selects a PostgreSQL version other than $S. If the database" \
 				"does not start, see which version the data is:"
 			cmd "$RUNQ cat /d/pgdata/PG_VERSION"
 			printf '%s\n' "Only if that prints $S, run on $S:"
-			cmd "cd $QROOT" "$(major_cmd "$S")" "docker compose up -d"
+			cmd "cd $QROOT" "$(major_cmd "$S")" "$DCQ up -d"
 		fi
 		;;
 	stopped)
 		printf '\n%s\n' "Your PostgreSQL $S data in .data/pgdata was not changed. To bring the deployment back:"
 		cmd "cd $QROOT"
 		if [[ $CFG_MAJ != "$S" ]]; then cmd "$(major_cmd "$S")"; fi
-		cmd "docker compose up -d"
+		cmd "$DCQ up -d"
 		if ((NEW_CREATED)); then
 			printf '%s\n' "Before you run this script again, delete the unfinished folder .data/$NEWDIR" \
 				"(nothing in it is needed; it was kept so you can look inside):"
@@ -478,14 +493,14 @@ way_back() {
 			para "Only if you decide to keep the PostgreSQL $T data in .data/pgdata anyway:"
 			cmd "cd $QROOT"
 			if [[ $STAGE == swapped ]]; then cmd "$(major_cmd "$T")"; fi
-			cmd "docker compose up -d"
+			cmd "$DCQ up -d"
 		else
 			para "The run stopped after the data folders were swapped. Nothing was deleted: the" \
 				"PostgreSQL $T data is in .data/pgdata, the $S data in .data/$KEEP. To go on with $T:"
 			cmd "cd $QROOT"
 			if [[ $STAGE == swapped ]]; then cmd "$(major_cmd "$T")"; fi
-			cmd "docker compose up -d"
-			printf '%s\n' "If it does not come up, see why: docker compose logs db app" "" \
+			cmd "$DCQ up -d"
+			printf '%s\n' "If it does not come up, see why: $DCQ logs db app" "" \
 				"To go back to the PostgreSQL $S data instead:"
 			back_cmds
 		fi
@@ -710,18 +725,22 @@ side_stop() {
 	[[ $(docker inspect -f '{{.State.ExitCode}}' "$SIDE") == 0 ]] || die "The new PostgreSQL $T server did not shut down cleanly."
 	docker rm -v "$SIDE" >/dev/null
 }
-# controldata FOLDER [IMAGE]: SYSID, CSTATE and CKPT (the latest checkpoint, which moves on
-# every start and stop of a server on the folder) of a cluster, read with the tools of IMAGE
-# (default the 16 image; an 18 folder needs the 18 image).
+# controldata FOLDER [IMAGE]: SYSID, CSTATE, CKPT (the latest checkpoint, which moves on
+# every start and stop of a server on the folder) and NEXTXID (the next free transaction ID
+# as of that checkpoint, epoch included) of a cluster, read with the tools of IMAGE (default
+# the 16 image; an 18 folder needs the 18 image).
 controldata() {
 	local out l
 	out=$(docker run --rm -i --name "$P-pgup-check" --network none --user 0:0 --entrypoint sh \
 		--mount "$MOUNT_DATA" "${2:-$IMG16}" -ec 'pg_controldata -D "/d/$1"' sh "$1" </dev/null) || return 1
-	SYSID='' CSTATE='' CKPT=''
+	SYSID='' CSTATE='' CKPT='' NEXTXID=''
 	while IFS= read -r l; do
 		case $l in
 		'Database system identifier:'*) SYSID=${l##* } ;;
 		'Latest checkpoint location:'*) CKPT=${l##* } ;;
+		"Latest checkpoint's NextXID:"*)
+			if [[ ${l##* } =~ ^([0-9]+):([0-9]+)$ ]]; then NEXTXID=$(((BASH_REMATCH[1] << 32) + BASH_REMATCH[2])); fi
+			;;
 		'Database cluster state:'*) CSTATE=${l#*:} CSTATE=${CSTATE#"${CSTATE%%[! ]*}"} ;;
 		esac
 	done <<<"$out"
@@ -776,7 +795,7 @@ do_swap() {
 	10:* | 11:*)
 		STAGE=stopped
 		die "Did not swap the data folders: one was not in the expected state (wrong PG_VERSION, a server still running on it or a postmaster.pid left by a crash, a new .data/$KEEP) or a rename failed. Both folders are as they were." \
-			"If PostgreSQL crashed earlier, start it once and stop it cleanly, then run this script again: docker compose up -d db, then docker compose stop db"
+			"If PostgreSQL crashed earlier, start it once and stop it cleanly, then run this script again: $DCQ up -d db, then $DCQ stop -t 300 db"
 		;;
 	*:after) STAGE=swapped ;;
 	*:before)
@@ -813,7 +832,7 @@ set_env() {
 start_and_check() {
 	local v now
 	dc up -d db
-	wait_ready db || die "PostgreSQL $T did not become ready within 5 minutes." "See why: docker compose logs db"
+	wait_ready db || die "PostgreSQL $T did not become ready within 5 minutes." "See why: $DCQ logs db"
 	v=$(psql_in db <<<'SHOW server_version_num;') || die "Could not query PostgreSQL $T."
 	[[ $v =~ ^${T}[0-9]{4}$ ]] || die "The db server reports version $v, not $T."
 	now=$(psql_in db <<<"$FP_SQL") || die "Could not read the fingerprint of the running $T database."
@@ -823,7 +842,7 @@ start_and_check() {
 		die "The data on the running PostgreSQL $T server differs from the fingerprint it was checked against (the lines above show how)."
 	fi
 	dc up -d
-	wait_health || die "The app did not answer /health within 5 minutes." "See why: docker compose logs app"
+	wait_health || die "The app did not answer /health within 5 minutes." "See why: $DCQ logs app"
 }
 # start_log KIND: the log of this run in .data/pg-upgrade, written through tee, which
 # ignores hangups so the way back still reaches the log if the terminal goes away.
@@ -858,6 +877,42 @@ no_other_clients() {
 	die "Another program is connected to the database ($who). A change it makes during the upgrade could be lost." \
 		"Stop that program (anything other than the Model Hotel app that uses this database), then run this script again."
 }
+# seal_and_stop: reads BEFORE, the fingerprint of the 16 database, and stops the server, with
+# proof that no row changed in between. The session checks alone cannot give that: a program
+# can connect and write right after them. Every change to a table takes a transaction ID, so
+# the next free one is read before the fingerprint (once no open transaction holds one) and
+# again from the stopped data folder: equal means nothing wrote after the fingerprint was
+# read, whoever connected. Autovacuum takes transaction IDs too; then the server is started
+# once more and read again. (A sequence moved by a bare nextval() can take none: for that
+# alone the session checks are all there is.)
+seal_and_stop() {
+	local try i q xmin xmax busy
+	for ((try = 1; ; try++)); do
+		no_other_clients
+		for ((i = 0; ; i++)); do # up to a minute for autovacuum and open transactions to finish
+			q=$(psql_in db <<<"SELECT pg_snapshot_xmin(s), pg_snapshot_xmax(s), (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'autovacuum worker') FROM pg_current_snapshot() s;") ||
+				die "Could not read the transaction state of the 16 database (message above)."
+			IFS='|' read -r xmin xmax busy <<<"$q"
+			[[ $xmin =~ ^[0-9]+$ && $xmax =~ ^[0-9]+$ ]] || die "Could not read the transaction state of the 16 database."
+			if [[ $xmin == "$xmax" && $busy == 0 ]] || ((i >= 60)); then break; fi
+			sleep 1
+		done
+		BEFORE=$(psql_in db <<<"$FP_SQL") || die "Could not read the fingerprint of the 16 database (message above)."
+		no_other_clients
+		dc stop -t 300 db
+		[[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]] || die "PostgreSQL 16 did not shut down cleanly." "See why: $DCQ logs db"
+		controldata pgdata || die "Could not read the state of the stopped 16 database with pg_controldata (message above)."
+		[[ $CSTATE == 'shut down' ]] || die "PostgreSQL 16 did not shut down cleanly (state: $CSTATE)." "See why: $DCQ logs db"
+		if [[ $xmin == "$xmax" && $NEXTXID == "$xmax" ]]; then return 0; fi
+		((try < 3)) || die "The 16 database kept changing while it should be idle: three times something wrote to it after its fingerprint was read (autovacuum, or a program the session checks did not see)." \
+			"Wait a few minutes, make sure nothing but the Model Hotel app uses this database, then run this script again."
+		say "The 16 database changed after its fingerprint was read (autovacuum, most likely). Starting it once more to read it again."
+		dc up -d db
+		wait_ready db || die "PostgreSQL 16 did not become ready within 5 minutes." "See why: $DCQ logs db"
+		cid=$(dc ps -q db)
+		[[ $cid =~ ^[0-9a-f]{12,}$ ]] || die "Could not find the one running db container."
+	done
+}
 confirm_yes() {
 	local ans
 	read -r -p "$1" ans || ans=''
@@ -886,6 +941,21 @@ bad='[,"\<>&[:cntrl:]]'
 [[ ! $ROOT =~ $bad ]] || die "The folder path $ROOT contains a character this script cannot pass to Docker safely (one of , \" \\ < > & or a control character)." "Move the folder to a plain path, or follow the manual steps on the wiki page Upgrading PostgreSQL."
 [[ -z ${POSTGRES_MAJOR+x} ]] || die "POSTGRES_MAJOR is set in your shell, and it overrides .env for every docker compose command." "Run: unset POSTGRES_MAJOR   (and remove it from your shell profile), then run this script again."
 [[ -z ${COMPOSE_ENV_FILES-} ]] || die "COMPOSE_ENV_FILES is set, so this script cannot know which file to change." "Unset it and keep the settings in .env, then run this script again."
+case ${COMPOSE_DISABLE_ENV_FILE-} in
+'' | 0 | f | F | false | False | FALSE) ;;
+*) die "COMPOSE_DISABLE_ENV_FILE is set, so docker compose does not read .env, the file in which this script sets the PostgreSQL version." "Unset it, then run this script again." ;;
+esac
+# A compose project selected through the shell is printed with every command, so that a
+# command kept in ROLLBACK.txt reaches this project from any terminal, also one where the
+# variable is not set (then it would stop and start another project, or none).
+sel=''
+for v in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_PROFILES; do
+	if [[ -z ${!v-} ]]; then continue; fi
+	[[ ${!v} =~ ^[A-Za-z0-9_./:@%+=,\ -]+$ ]] ||
+		die "$v is set in your shell to a value that this script cannot print safely in its recovery commands." "Set $v in .env instead (docker compose reads it there) and unset it in the shell, then run this script again."
+	sel+=" $v=$(printf '%q' "${!v}")"
+done
+if [[ -n $sel ]]; then DCQ="env$sel docker compose"; fi
 J18=$(POSTGRES_MAJOR=18 docker compose config --format json) ||
 	die "docker compose config failed (its message is above)." "Fix the compose files or .env until 'docker compose config' works, then run this script again."
 J16=$(POSTGRES_MAJOR=16 docker compose config --format json) || die "docker compose config failed (its message is above)."
@@ -897,6 +967,24 @@ DB18=$(service "$J18" db) || die "The compose project $P has no db service." "Th
 DB16=$(service "$J16" db) || die "The compose project $P has no db service."
 DBNOW=$(service "$JNOW" db) || die "The compose project $P has no db service."
 APP=$(service "$J18" app) || die "The compose project $P has no app service." "Run this script in the Model Hotel folder."
+# The stack that runs on this data folder must be the compose project this run reads. Under
+# another project name (a -p flag or COMPOSE_PROJECT_NAME used to start the stack and missing
+# here, for example under sudo) step 8 would start a second PostgreSQL server on the same
+# files. A stopped container outside compose runs nothing and is left alone. Checked before
+# anything is known about the configured version, so that a refusal here prints no advice
+# to start the stack: under the name this run reads, that would be the second server.
+PHYS=$(pwd -P)
+users=$(docker ps -a --filter "volume=$DATA/pgdata" --filter "volume=$PHYS/.data/pgdata" --format '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.project"}}') ||
+	die "Could not list the containers that use $DATA/pgdata (message above)." "Check that Docker works (docker info), then run this script again."
+while IFS='|' read -r cname cstate cproj; do
+	if [[ -z $cname || $cproj == "$P" ]]; then continue; fi
+	if [[ -z $cproj && ($cstate == exited || $cstate == created || $cstate == dead) ]]; then continue; fi
+	hints=("Run this script the way that stack was started: with the same COMPOSE_PROJECT_NAME and COMPOSE_FILE (sudo drops them; in .env they are always read).")
+	if [[ $cstate == exited || $cstate == created || $cstate == dead ]]; then
+		hints+=("If $cname is a leftover that nothing uses any more, remove it, then run this script again: docker rm $cname")
+	fi
+	die "The container $cname uses the data folder .data/pgdata, but it is not part of the compose project this run reads ($P)${cproj:+: it belongs to the compose project $cproj}. Going on would start a second PostgreSQL server on the same files." "${hints[@]}"
+done <<<"$users"
 case $(image_of "$DBNOW") in
 '"postgres:16-alpine"') CFG_MAJ=16 ;;
 '"postgres:18-alpine"') CFG_MAJ=18 ;;
@@ -934,7 +1022,7 @@ if ((OTHERDEV)); then die ".data/pgdata is a separate mount (another disk), so i
 if [[ $VER == "$T" ]]; then
 	set -- "  cd $QROOT"
 	if [[ $CFG_MAJ != "$T" ]]; then set -- "$@" "  $(major_cmd "$T")"; fi
-	set -- "$@" "  docker compose up -d"
+	set -- "$@" "  $DCQ up -d"
 	if [[ $MODE == upgrade ]]; then
 		die "The database in .data/pgdata is already PostgreSQL 18. There is nothing to upgrade." "To make sure it runs on 18:" "$@" \
 			"To go back to 16, see .data/pg-upgrade/ROLLBACK.txt (or run: scripts/pg-upgrade.sh --rollback)."
@@ -959,7 +1047,7 @@ rmcmd() { printf '  %s' "$RUNQ rm -rf /d/$1"; }
 # offered where that can be the case. The app refuses to start on such a database, so "the
 # dashboard shows your data" tells the two apart.
 ASIDE=("If the dashboard does not open, or shows none of your data, .data/pgdata is such an empty database. Move it out of the way:"
-	"  cd $QROOT" "  docker compose stop app db" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; mv pgdata pgdata-empty'"
+	"  cd $QROOT" "  $DCQ stop -t 300 app db" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; $(live_check pgdata)mv pgdata pgdata-empty'"
 	"Then run this script again: it prints the commands that put one of the kept folders in place.")
 SEEN="First open the dashboard and make sure it shows your data: then .data/pgdata is your current database."
 if [[ $MODE == upgrade ]]; then
@@ -1049,7 +1137,6 @@ img=$(image_of "$DB18")
 img=$(image_of "$DB16")
 [[ $img == '"postgres:16-alpine"' ]] || die "With POSTGRES_MAJOR=16 the db service would run image ${img:-none}, not postgres:16-alpine." "$fix"
 [[ $(envval "$dbenv" PGDATA) == "\"$MNT\"" ]] || die "The db service does not set PGDATA=$MNT." "$fix"
-PHYS=$(pwd -P)
 for j in "$DB16" "$DB18"; do # m keeps the 18 mount for guard 7
 	m=$(mount_of "$j") || die "The db service mounts nothing at $MNT." "$fix"
 	if [[ ${m%% *} == '"bind"' && ${m#* } != "\"$DATA/pgdata\"" && ${m#* } != "\"$PHYS/.data/pgdata\"" ]]; then
@@ -1079,8 +1166,8 @@ if [[ $MODE == upgrade ]]; then
 		'if test -x /usr/libexec/postgresql18/pg_dump; then echo pg18-client-yes; else echo pg18-client-no; fi' </dev/null) || probe="failed, exit $?"
 	case $probe in
 	*pg18-client-yes) ;;
-	*pg18-client-no) die "The app image has no PostgreSQL 18 client, so it is version 0.9.134 or older and could not back up an 18 server." "Update the app first (docker compose pull app, or docker compose build app for a source build), start it with docker compose up -d, check it works, then run this script again." ;;
-	*) die "Could not run the app image $appimg to check it ($probe, message above)." "Make sure the image is on this host (docker compose pull app, or docker compose build app for a source build), then run this script again." ;;
+	*pg18-client-no) die "The app image has no PostgreSQL 18 client, so it is version 0.9.134 or older and could not back up an 18 server." "Update the app first ($DCQ pull app, or $DCQ build app for a source build), start it with $DCQ up -d, check it works, then run this script again." ;;
+	*) die "Could not run the app image $appimg to check it ($probe, message above)." "Make sure the image is on this host ($DCQ pull app, or $DCQ build app for a source build), then run this script again." ;;
 	esac
 fi
 
@@ -1215,7 +1302,7 @@ if [[ $MODE == rollback ]]; then
 		[[ $cid =~ ^[0-9a-f]{12,}$ ]] || die "Could not find the one db container."
 		if [[ $(docker inspect -f '{{.State.Running}} {{.State.Restarting}}' "$cid") == 'true false' ]]; then
 			dc stop -t 300 db
-			[[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]] || die "PostgreSQL 18 did not shut down cleanly." "See why: docker compose logs db"
+			[[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]] || die "PostgreSQL 18 did not shut down cleanly." "See why: $DCQ logs db"
 		else
 			dc stop db # ends a restart loop; no server was running
 		fi
@@ -1275,7 +1362,7 @@ STAGE=stopped
 at "Step 8" "stopping the app; running the database on PostgreSQL 16"
 dc stop app
 dc up -d db
-wait_ready db || die "PostgreSQL 16 did not become ready within 5 minutes." "See why: docker compose logs db"
+wait_ready db || die "PostgreSQL 16 did not become ready within 5 minutes." "See why: $DCQ logs db"
 
 at "Step 9" "checking the database role, other databases, other sessions and the free space"
 cid=$(dc ps -q db)
@@ -1309,12 +1396,6 @@ dc exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format
 at "Step 11" "reading the whole dump back; checksum; second copy; fingerprint"
 toc=$(fs verify 1000:1000 'f=/d/backups/$1; pg_restore -f /dev/null "$f"; stat -c "size=%s" "$f"; echo "sha256=$(sha256sum <"$f" | cut -d " " -f 1)"; pg_restore --list "$f"' "$PARTIAL") ||
 	die "The dump did not read back in full, so it cannot be trusted (message above)." "If the disk is full or failing, fix that, then run this script again."
-BEFORE=$(psql_in db <<<"$FP_SQL") || die "Could not read the fingerprint of the 16 database (message above)."
-[[ $BEFORE == *'tbl|'* && $BEFORE == *'mig|'* ]] || die "The 16 database has no tables or no schema_migrations rows; this does not look like a Model Hotel database."
-while IFS='|' read -r kind name n _; do
-	if [[ $kind != tbl || $n == 0 ]]; then continue; fi
-	[[ $toc == *" TABLE DATA ${name%%.*} ${name#*.} "* ]] || die "The dump holds no data for table $name, which has $n rows."
-done <<<"$BEFORE"
 dsize=${toc#*size=}
 dsize=${dsize%%$'\n'*}
 HASH=${toc#*sha256=}
@@ -1329,14 +1410,17 @@ avail=$(free_kb) || die "Could not read the free space of $DATA from df."
 fs files 0:0 'c=/d/pg-upgrade/$1; umask 077; test ! -e "$c"; cp "/d/backups/$1" "$c.partial"; chmod 600 "$c.partial"; cmp "/d/backups/$1" "$c.partial"; chown "$2" "$c.partial"; mv "$c.partial" "$c"' "$DUMP" "$OWNER" ||
 	die "Could not make or check the second copy of the dump in .data/pg-upgrade." "Check the free space, then run this script again."
 check_copies "$DUMP" "$HASH" both || die "The copies of the dump do not match the checksum just taken."
+# The fingerprint is read last and sealed by the stop. A change made between the dump and
+# this fingerprint shows at step 14, where the restored dump is compared with it.
+seal_and_stop
+[[ $BEFORE == *'tbl|'* && $BEFORE == *'mig|'* ]] || die "The 16 database has no tables or no schema_migrations rows; this does not look like a Model Hotel database."
+while IFS='|' read -r kind name n _; do
+	if [[ $kind != tbl || $n == 0 ]]; then continue; fi
+	[[ $toc == *" TABLE DATA ${name%%.*} ${name#*.} "* ]] || die "The dump holds no data for table $name, which has $n rows."
+done <<<"$BEFORE"
 DUMP_OK=1
 printf '%s\n' "$BEFORE" | write_pgup before.txt || die "Could not write .data/pg-upgrade/before.txt."
 printf '%s\n' "$BEFORE" | write_pgup "$DUMP.fingerprint" || die "Could not write .data/pg-upgrade/$DUMP.fingerprint."
-no_other_clients # again, right before the stop: a session opened since step 9 is caught here
-dc stop -t 300 db
-[[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]] || die "PostgreSQL 16 did not shut down cleanly." "See why: docker compose logs db"
-controldata pgdata || die "Could not read the state of the stopped 16 database with pg_controldata (message above)."
-[[ $CSTATE == 'shut down' ]] || die "PostgreSQL 16 did not shut down cleanly (state: $CSTATE)." "See why: docker compose logs db"
 SYSID16=$SYSID CKPT16=$CKPT
 [[ $CKPT16 =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || die "Could not read the latest checkpoint of the stopped 16 database with pg_controldata."
 
