@@ -44,6 +44,8 @@ nano .env
 docker compose up --build -d
 ```
 
+> **Note:** Run `cp .env.example .env` only for a new install. The template sets `POSTGRES_MAJOR=18`; copied over an existing install's `.env`, it stops that install's PostgreSQL 16 database (no data is lost: delete the line). See [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL).
+
 For local development, layer the `compose.dev.yml` override instead. It mounts the Docker socket, turns on `DEBUG_LOG`, and allows embedding, so use it only in a trusted environment:
 
 ```bash
@@ -78,6 +80,12 @@ No `git clone` needed, and no build. Create two files and go:
 MASTER_KEY=<your-master-key>
 POSTGRES_PASSWORD=<your-postgres-password>
 ADMIN_TOKEN=
+
+# PostgreSQL version for a NEW install. An EXISTING install must NOT copy
+# this line: it stays on 16 until upgraded (wiki: Upgrading PostgreSQL).
+# 18 on a 16 data folder stops the database; no data is lost, delete the
+# line to get back.
+POSTGRES_MAJOR=18
 
 # Optional: host port for the dashboard and API; change it if 8081 is taken
 # HOST_PORT=8081
@@ -120,6 +128,10 @@ services:
             - ALLOW_HTTP_PROVIDERS=false
             - ALLOW_EMBED=false
             - DATA_DIR=/data
+            # true for ONE start: set up an empty database on an instance that
+            # ran before (wiki: Upgrading PostgreSQL). Then remove it and run
+            # "docker compose up -d": a plain restart keeps the old value.
+            - ALLOW_EMPTY_DATABASE=${ALLOW_EMPTY_DATABASE:-false}
             - RATE_LIMIT_ENABLED=true
             - DEBUG_LOG=false
             - CORS_ORIGINS=http://localhost:5173,http://localhost:${HOST_PORT:-8081}
@@ -155,7 +167,10 @@ services:
                 condition: service_healthy
 
     db:
-        image: postgres:16-alpine
+        # PostgreSQL 16 unless .env sets POSTGRES_MAJOR. New installs set 18 there.
+        # An existing install stays on 16 until it is upgraded (wiki: Upgrading
+        # PostgreSQL). Changing the number alone does not upgrade the data.
+        image: postgres:${POSTGRES_MAJOR:-16}-alpine
         labels:
             app.group: model-hotel
         command: ["postgres", "-c", "log_min_error_statement=panic",
@@ -164,6 +179,8 @@ services:
             - POSTGRES_USER=${POSTGRES_USER:-modelhotel}
             - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
             - POSTGRES_DB=${POSTGRES_DB:-modelhotel}
+            # Keeps the data in the mounted folder on every PostgreSQL version.
+            - PGDATA=/var/lib/postgresql/data
         volumes:
             - ./.data/pgdata:/var/lib/postgresql/data
         restart: unless-stopped
@@ -206,15 +223,19 @@ Then read the admin token from `docker compose logs app` and open `http://localh
 
 > **Note:** The compose above is the production file; see Quick Start above for the development override. `WEBAUTHN_RP_ID` enables passkey login (empty to disable); `TRUSTED_PROXIES` trusts inbound `X-Forwarded-For` headers from reverse proxies; `KNOWN_PROXIES` allows outbound connections to internal LLM servers on private networks (bypasses SSRF protection). See the [Configuration wiki](https://github.com/hugalafutro/model-hotel/wiki/Configuration) for every variable.
 
+> **Note:** The `db` service runs the PostgreSQL version `POSTGRES_MAJOR` names: 16 without the line (so a compose file pasted alone into a Docker UI gets 16), 18 with the `.env` above. An existing install keeps its version through updates; never copy this `.env` block over its `.env`. Moving from 16 to 18, and back: [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL).
+
 > **Note:** The app only sees the variables listed under its `environment:` key; `.env` just fills their `${...}` placeholders. To use any other variable (for example `COOKIE_SECURE`, `METRICS_TOKEN` or `LOG_FORMAT`), add it to that list, e.g. `- COOKIE_SECURE=${COOKIE_SECURE:-always}`. `COOKIE_SECURE` sets the `Secure` attribute on the dashboard login cookies: `always` (the default) sends them only over HTTPS or to `http://localhost`, so logging in over plain HTTP from another machine (e.g. `http://192.168.1.10:8081`) fails until you set `auto` (follows the request: TLS or `X-Forwarded-Proto: https`) or `never` (plain-HTTP LAN).
 
 ## Stop, Update, Remove
 
-`docker compose down` stops the stack and keeps your data. Both services use bind mounts under `./.data` (PostgreSQL in `./.data/pgdata`). There are no named volumes, so `down -v` removes nothing more.
+`docker compose down` stops the stack and keeps your data. Both services use bind mounts under `./.data` (PostgreSQL in `./.data/pgdata`). There are no named volumes, so `down -v` removes no data (on PostgreSQL 18 it also removes an empty volume that the PostgreSQL image creates for itself).
+
+Updating never changes your PostgreSQL version: a `.env` without `POSTGRES_MAJOR` stays on 16 (supported until 2028-11-09), and new installs start on 18. The compose file's `${POSTGRES_MAJOR:-16}` and `PGDATA` lines are safe to take as they are. If you upgraded from the dashboard, keep your own `db` volume line (such as `./.data/pgdata18`). To move to 18, see [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL).
 
 To update a two-file deployment, run `docker compose pull && docker compose up -d`. Compose changes do not reach you on their own: diff the block in **Deploy without Git** against your file now and then, merge what changed by hand, keeping every local edit (the step 3 image switch, added `environment:` entries, an uncommented socket mount or apprise service), then run the same two commands. A clone that builds from source runs `git pull && docker compose pull --ignore-buildable && docker compose up --build -d` (the extra pull refreshes the PostgreSQL image, which `up --build` leaves alone). A clone switched to a prebuilt image has a local edit in `docker-compose.yml`, so run `git stash && git pull && git stash pop`; if the pop reports a conflict, remove the conflict markers in `docker-compose.yml`, keeping your `image:` line and upstream's other changes, then run `git restore --staged docker-compose.yml && git stash drop`. Finish with `docker compose pull && docker compose up -d`.
 
-To remove everything, run `docker compose down --rmi all` (containers, network and the images the services use) and delete `./.data`. `./.data/pgdata` belongs to PostgreSQL (uid 70), so this needs `sudo rm -rf .data`; the rest of `.data` belongs to uid 1000, which usually matches your host user. `.env` and `docker-compose.yml` are yours to delete.
+To remove everything, run `docker compose down --rmi all` (containers, network and the images the services use) and delete `./.data`. `./.data/pgdata` (and any old database folder kept after a PostgreSQL upgrade) belongs to PostgreSQL (uid 70), so this needs `sudo rm -rf .data`; the rest of `.data` belongs to uid 1000, which usually matches your host user. `.env` and `docker-compose.yml` are yours to delete.
 
 ## High Availability
 
@@ -265,7 +286,7 @@ Backups from the Settings page or `POST /api/backups` use an unfiltered `pg_dump
 
 The image carries the PostgreSQL 16 and 18 client tools and picks the right one for the server's version, so backup and restore work against a PostgreSQL 16, 17 or 18 server (an external 17 or 18 server used to fail every backup). The dashboard shows the server's PostgreSQL version in its system status and on the Settings backup panel. A failed backup, manual or scheduled, raises the `backup.failed` alert.
 
-A backup made on a PostgreSQL 17 or newer server cannot be restored onto a 16 server: its archive format is too new for PostgreSQL 16's tools. The dashboard says so instead of failing with a generic error. A backup made on 16 restores onto 16, 17 and 18.
+A backup made on a PostgreSQL 17 or newer server cannot be restored onto a 16 server: its archive format is too new for PostgreSQL 16's tools. The dashboard says so instead of failing with a generic error. A backup made on 16 restores onto 16, 17 and 18. Moving an existing install from 16 to 18 (with `scripts/pg-upgrade.sh`, by hand, or from the dashboard), and going back, is covered in [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL).
 
 The dumps are zstd-compressed, so restoring outside the app needs `pg_restore` built with zstd: version 16 or later for a backup of a 16 server (the `postgres:16-alpine` image qualifies), 18 or later for a backup of a 17 or 18 server (`postgres:18-alpine`).
 
@@ -295,6 +316,7 @@ docker exec -i postgres-container \
 - [CrowdSec](https://github.com/hugalafutro/model-hotel/wiki/CrowdSec) - parsers and scenarios for banning abusive clients at the edge
 - [High Availability](https://github.com/hugalafutro/model-hotel/wiki/High-Availability) - Front Desk + Traefik multi-instance HA
 - [Bellhop](https://github.com/hugalafutro/model-hotel/wiki/Bellhop) - Android companion app for Front Desk
+- [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL) - move the database from 16 to 18 when you choose, and back
 - [Development](https://github.com/hugalafutro/model-hotel/wiki/Development) - local setup, build, contributing
 
 ## License
