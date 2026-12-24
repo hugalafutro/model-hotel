@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Uitgaven"
 		},
-		"metricSpend": "Uitgaven"
+		"metricSpend": "Uitgaven",
+		"pg16Notice": {
+			"message": "De databaseserver draait PostgreSQL 16, dat wordt ondersteund tot {{date}}. Er hoeft nu niets te gebeuren. De stappen voor de upgrade staan in <guide>PostgreSQL upgraden</guide>.",
+			"dismiss": "Deze melding sluiten"
+		}
 	},
 	"chat": {
 		"chat": "Chatten",

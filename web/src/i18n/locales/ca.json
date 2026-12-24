@@ -453,7 +453,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Despesa"
 		},
-		"metricSpend": "Despesa"
+		"metricSpend": "Despesa",
+		"pg16Notice": {
+			"message": "El servidor de base de dades executa PostgreSQL 16, que té suport fins al {{date}}. Ara no cal fer res. Per als passos de l'actualització, consulteu <guide>Actualitzar PostgreSQL</guide>.",
+			"dismiss": "Descarta aquest avís"
+		}
 	},
 	"chat": {
 		"chat": "Xat",

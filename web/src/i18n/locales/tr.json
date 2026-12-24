@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Harcama"
 		},
-		"metricSpend": "Harcama"
+		"metricSpend": "Harcama",
+		"pg16Notice": {
+			"message": "Veritabanı sunucusu, {{date}} tarihine kadar desteklenen PostgreSQL 16 sürümünü çalıştırıyor. Şu anda bir şey yapmanız gerekmiyor. Yükseltme adımları için <guide>PostgreSQL'i yükseltme</guide> kılavuzuna bakın.",
+			"dismiss": "Bu bildirimi kapat"
+		}
 	},
 	"chat": {
 		"chat": "Sohbet",

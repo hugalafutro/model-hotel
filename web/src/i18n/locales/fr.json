@@ -453,7 +453,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Dépenses"
 		},
-		"metricSpend": "Dépenses"
+		"metricSpend": "Dépenses",
+		"pg16Notice": {
+			"message": "Le serveur de base de données utilise PostgreSQL 16, pris en charge jusqu'au {{date}}. Aucune action n'est nécessaire pour l'instant. Pour les étapes de mise à niveau, consultez <guide>Mettre à niveau PostgreSQL</guide>.",
+			"dismiss": "Ignorer cet avis"
+		}
 	},
 	"chat": {
 		"chat": "Discuter",

@@ -510,7 +510,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "الإنفاق"
 		},
-		"metricSpend": "الإنفاق"
+		"metricSpend": "الإنفاق",
+		"pg16Notice": {
+			"message": "يعمل خادم قاعدة البيانات بالإصدار PostgreSQL 16، المدعوم حتى {{date}}. لا يلزم اتخاذ أي إجراء الآن. لخطوات الترقية، راجع <guide>ترقية PostgreSQL</guide>.",
+			"dismiss": "تجاهل هذا الإشعار"
+		}
 	},
 	"chat": {
 		"chat": "الدردشة",

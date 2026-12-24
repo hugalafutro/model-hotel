@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "支出"
 		},
-		"metricSpend": "支出"
+		"metricSpend": "支出",
+		"pg16Notice": {
+			"message": "数据库服务器运行的是 PostgreSQL 16，其支持期限至 {{date}}。目前无需任何操作。升级步骤请参阅<guide>升级 PostgreSQL</guide>。",
+			"dismiss": "关闭此通知"
+		}
 	},
 	"chat": {
 		"chat": "聊天",

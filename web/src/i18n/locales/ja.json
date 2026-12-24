@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "支出"
 		},
-		"metricSpend": "支出"
+		"metricSpend": "支出",
+		"pg16Notice": {
+			"message": "データベースサーバーは PostgreSQL 16 で動作しています。PostgreSQL 16 は {{date}} までサポートされます。現時点で必要な作業はありません。アップグレード手順は<guide>PostgreSQL のアップグレード</guide>を参照してください。",
+			"dismiss": "この通知を閉じる"
+		}
 	},
 	"chat": {
 		"chat": "チャット",

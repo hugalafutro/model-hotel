@@ -453,7 +453,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Gasto"
 		},
-		"metricSpend": "Gasto"
+		"metricSpend": "Gasto",
+		"pg16Notice": {
+			"message": "El servidor de base de datos ejecuta PostgreSQL 16, que tiene soporte hasta el {{date}}. No es necesario hacer nada por ahora. Para los pasos de la actualización, consulte <guide>Actualizar PostgreSQL</guide>.",
+			"dismiss": "Descartar este aviso"
+		}
 	},
 	"chat": {
 		"chat": "Chatear",

@@ -472,7 +472,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Wydatki"
 		},
-		"metricSpend": "Wydatki"
+		"metricSpend": "Wydatki",
+		"pg16Notice": {
+			"message": "Serwer bazy danych działa na PostgreSQL 16, który jest wspierany do {{date}}. Obecnie nie trzeba nic robić. Kroki aktualizacji opisuje przewodnik <guide>Aktualizacja PostgreSQL</guide>.",
+			"dismiss": "Odrzuć to powiadomienie"
+		}
 	},
 	"chat": {
 		"chat": "Czat",

@@ -2,7 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockModel, mockProvider, mockStats } from "../../test/mocks/data";
+import {
+	mockModel,
+	mockProvider,
+	mockStats,
+	mockSystemStats,
+} from "../../test/mocks/data";
 import { server } from "../../test/mocks/server";
 import { renderWithProviders } from "../../test/utils";
 import { Dashboard } from "../Dashboard";
@@ -1314,5 +1319,22 @@ describe("Dashboard filter persistence", () => {
 			el.closest("button")?.classList.contains("ui-tab-active"),
 		);
 		expect(activeTok).toBeTruthy();
+	});
+});
+
+describe("Dashboard PostgreSQL 16 notice", () => {
+	afterEach(() => localStorage.removeItem("postgres16NoticeDismissed"));
+
+	it("shows the support notice when the database server runs PostgreSQL 16", async () => {
+		server.use(
+			http.get("/api/system", () =>
+				HttpResponse.json({
+					...mockSystemStats,
+					db: { ...mockSystemStats.db, server_version_num: 160013 },
+				}),
+			),
+		);
+		renderWithProviders(<Dashboard />);
+		expect(await screen.findByTestId("pg16-notice")).toBeInTheDocument();
 	});
 });

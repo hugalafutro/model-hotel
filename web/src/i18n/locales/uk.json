@@ -472,7 +472,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Витрати"
 		},
-		"metricSpend": "Витрати"
+		"metricSpend": "Витрати",
+		"pg16Notice": {
+			"message": "Сервер бази даних працює на PostgreSQL 16, який підтримується до {{date}}. Зараз нічого робити не потрібно. Порядок оновлення описано в посібнику <guide>Оновлення PostgreSQL</guide>.",
+			"dismiss": "Закрити це сповіщення"
+		}
 	},
 	"chat": {
 		"chat": "Чат",
