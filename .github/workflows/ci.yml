@@ -54,6 +54,8 @@ jobs:
       gorace: ${{ steps.filter.outputs.gorace }}
       crowdsec: ${{ steps.filter.outputs.crowdsec }}
       image: ${{ steps.filter.outputs.image }}
+      pgupgrade: ${{ steps.filter.outputs.pgupgrade }}
+      shell: ${{ steps.filter.outputs.shell }}
       measurable: ${{ steps.filter.outputs.measurable }}
       all_coverage: ${{ steps.filter.outputs.all_coverage }}
     steps:
@@ -535,7 +537,9 @@ jobs:
   workflow-lint:
     name: Workflow Lint
     needs: changes
-    if: needs.changes.outputs.workflows != 'false'
+    # Also the shellcheck gate for scripts/*.sh and scripts/ci/*.sh, so a
+    # script-only change runs this job too.
+    if: needs.changes.outputs.workflows != 'false' || needs.changes.outputs.shell != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -548,6 +552,12 @@ jobs:
       # Uses the preinstalled shellcheck on the runner for run: blocks
       - name: actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+
+      # The same pinned image as `make shellcheck`, so CI and a local run agree
+      # (the runner's preinstalled one changes with the runner image). The globs pick up
+      # every new script there without editing this step.
+      - name: shellcheck
+        run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 scripts/*.sh scripts/ci/*.sh
 
   frontend-checks:
     name: Frontend Lint & Build
@@ -978,12 +988,15 @@ jobs:
   docker-build:
     name: Docker Build
     needs: changes
-    if: needs.changes.outputs.image != 'false'
+    # The upgrade harness needs this job's image, so its surface starts the job
+    # too (a compose-file or script-only change builds the image here).
+    if: needs.changes.outputs.image != 'false' || needs.changes.outputs.pgupgrade != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build Docker image
+        id: build
         run: docker build -t model-hotel:ci .
 
       # The Go tests run the runner's client tools, never the image's: this
@@ -1005,6 +1018,33 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: 1
+
+      # Runs scripts/pg-upgrade.sh end to end (16 to 18, failures injected
+      # from outside, rollback) in throwaway compose stacks on the image built
+      # above. A step here rather than a job of its own: the image is built
+      # once and Docker Build is already a required check. Last, so the quick
+      # signals above report first. Skipped when only web/ or other code the
+      # upgrade never touches changed. Runs whenever the image was built, even
+      # after the smoke test or the vulnerability scan above failed: the job is
+      # red either way, and this result is not hidden behind an unrelated gate.
+      - name: PostgreSQL upgrade script tests
+        id: pgupgrade
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.pgupgrade != 'false' }}
+        timeout-minutes: 75
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: scripts/ci/test-pg-upgrade.sh model-hotel:ci
+
+      # The harness prints only the tail of a failed scenario's log, and
+      # nothing at all when the step times out.
+      - name: Upload upgrade test logs
+        if: ${{ !cancelled() && steps.pgupgrade.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pg-upgrade-test-logs
+          path: ${{ runner.temp }}/mh-pgup-logs.*
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Publish a rolling :dev image to GHCR and Docker Hub on every master commit,
   # so a second "staging" instance can track master by pointing its compose

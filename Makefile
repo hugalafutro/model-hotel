@@ -1,4 +1,4 @@
-.PHONY: build run clean test test-parallel lint fmt size-check deps docker-up docker-build docker-down docker-logs totp-disable test-db-up test-db-down setup notices frontdesk-build ha-up ha-down ha-logs android-build android-test android-lint android-install
+.PHONY: build run clean test test-parallel lint fmt size-check shellcheck test-pg-upgrade deps docker-up docker-build docker-down docker-logs totp-disable test-db-up test-db-down setup notices frontdesk-build ha-up ha-down ha-logs android-build android-test android-lint android-install
 
 VERSION := $(shell cat .version 2>/dev/null || git describe --tags --always --dirty 2>/dev/null || echo dev)
 
@@ -58,6 +58,40 @@ fmt:
 # allowlist, since skipping either would turn a missing base into a silent pass.
 size-check:
 	scripts/ci/size-gate.sh
+
+# The CI shellcheck gate (Workflow Lint job), same pinned image and file set.
+shellcheck:
+	docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 scripts/*.sh scripts/ci/*.sh
+
+# End-to-end tests of scripts/pg-upgrade.sh (the Docker Build job's last step),
+# run against the image `make docker-build` leaves behind. Each scenario starts
+# its own PostgreSQL 16 and 18 containers and the app in throwaway stacks under
+# PG_UPGRADE_TMPDIR, which needs a few GB free: it defaults to a folder on the
+# home disk because /tmp is often a small RAM disk. Pick scenarios with
+# PG_UPGRADE_SCENARIOS (scripts/ci/test-pg-upgrade.sh --list names them):
+#   make test-pg-upgrade PG_UPGRADE_IMAGE=model-hotel:ci PG_UPGRADE_SCENARIOS="..."
+PG_UPGRADE_IMAGE ?= model-hotel-app:latest
+PG_UPGRADE_TMPDIR ?= $(HOME)/.cache/model-hotel/pg-upgrade-tests
+PG_UPGRADE_SCENARIOS ?=
+# The harness drives the image, not the checkout: refuse an image older than the
+# last commit to what it is built from (rebuild with make docker-build first).
+# Uncommitted changes there cannot be dated, so they only get a warning, and an
+# image built on another branch is not noticed.
+PG_UPGRADE_IMAGE_INPUTS = Dockerfile .dockerignore docker-entrypoint.sh go.mod go.sum cmd internal web web-shared
+
+test-pg-upgrade:
+	@created=$$(docker image inspect -f '{{.Created}}' "$(PG_UPGRADE_IMAGE)" 2>/dev/null) || { \
+		echo "$(PG_UPGRADE_IMAGE) does not exist locally: run make docker-build first." >&2; exit 1; }; \
+	img=$$(date -d "$$created" +%s) || exit 1; \
+	src=$$(git log -1 --format=%ct -- $(PG_UPGRADE_IMAGE_INPUTS)); \
+	if [ -n "$$src" ] && [ "$$img" -lt "$$src" ]; then \
+		echo "$(PG_UPGRADE_IMAGE) was built before the last commit to its sources: run make docker-build first." >&2; exit 1; \
+	fi; \
+	if [ -n "$$(git status --porcelain -- $(PG_UPGRADE_IMAGE_INPUTS))" ]; then \
+		echo "WARNING: uncommitted changes to the image sources; make sure $(PG_UPGRADE_IMAGE) was built after them (make docker-build)." >&2; \
+	fi
+	mkdir -p "$(PG_UPGRADE_TMPDIR)"
+	TMPDIR="$(PG_UPGRADE_TMPDIR)" scripts/ci/test-pg-upgrade.sh "$(PG_UPGRADE_IMAGE)" $(PG_UPGRADE_SCENARIOS)
 
 deps:
 	go mod tidy
