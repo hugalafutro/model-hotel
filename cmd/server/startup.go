@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hugalafutro/model-hotel/internal/admin"
 	"github.com/hugalafutro/model-hotel/internal/api"
 	"github.com/hugalafutro/model-hotel/internal/auth"
+	"github.com/hugalafutro/model-hotel/internal/config"
+	"github.com/hugalafutro/model-hotel/internal/db"
 	"github.com/hugalafutro/model-hotel/internal/debuglog"
 	"github.com/hugalafutro/model-hotel/internal/events"
 	"github.com/hugalafutro/model-hotel/internal/failover"
@@ -151,4 +155,77 @@ func initKeyCacheTTL(settingsRepo *settings.Repository) {
 		auth.SetKeyCacheTTL(d)
 		debuglog.Info("keycache: TTL updated", "ttl", d)
 	})
+}
+
+// openDatabase connects to the database, refuses an empty one that a used
+// instance reached (checkEmptyDatabase), and applies the migrations. The
+// admin-token file is read first, before admin.New can create it, and the
+// refusal comes before Migrate, so a refused start writes nothing to the
+// database. On failure the pool is closed and the returned message names the
+// step for the fatal log line.
+func openDatabase(ctx context.Context, cfg *config.Config) (*db.DB, string, error) {
+	usedBefore, err := admin.TokenFileExists(cfg.DataDir)
+	if err != nil {
+		return nil, "startup: failed to check the admin token file", err
+	}
+	database, err := db.Open(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns)
+	if err != nil {
+		return nil, "startup: failed to connect to database", err
+	}
+	msg, err := guardAndMigrate(ctx, database, cfg, usedBefore)
+	if err != nil {
+		database.Close()
+		return nil, msg, err
+	}
+	return database, "", nil
+}
+
+// guardAndMigrate is openDatabase's work after the connection, split out so
+// every failure past Open closes the pool in one place.
+func guardAndMigrate(ctx context.Context, database *db.DB, cfg *config.Config, usedBefore bool) (string, error) {
+	empty, err := database.IsEmpty(ctx)
+	if err != nil {
+		return "startup: failed to inspect the database", err
+	}
+	if err := checkEmptyDatabase(cfg.DataDir, usedBefore, empty, cfg.AllowEmptyDatabase); err != nil {
+		return "startup: empty database refused", err
+	}
+	if err := database.Migrate(ctx); err != nil {
+		// A migration that REFUSED decided not to upgrade this install and its
+		// own message says what to rename; one that FAILED hit something that
+		// went wrong on its own (a timeout, an unreadable file, a statement the
+		// database rejected).
+		if errors.Is(err, db.ErrMigrations) {
+			return "startup: database migration refused", err
+		}
+		return "startup: database migration failed", err
+	}
+	return "", nil
+}
+
+// checkEmptyDatabase decides whether startup may set up an empty database.
+// usedBefore is true when dataDir holds a non-empty admin-token file, which is
+// written only after the first successful migration; empty is true when the
+// database has never been migrated. Both together mean the database this
+// instance used before is not the one it reached, and migrating would quietly
+// start over in the wrong place, so the start is refused unless allow (the
+// ALLOW_EMPTY_DATABASE override) is set. The one warning is logged only when
+// the override turns a refusal into a pass.
+func checkEmptyDatabase(dataDir string, usedBefore, empty, allow bool) error {
+	if !usedBefore || !empty {
+		return nil
+	}
+	if allow {
+		debuglog.Warn("startup: ALLOW_EMPTY_DATABASE is set, so an empty database is being set up although DATA_DIR shows this instance was used before; remove the variable after this start and recreate the container (docker compose up -d), because a plain restart keeps the old value", "data_dir", dataDir)
+		return nil
+	}
+	return fmt.Errorf("refusing to start: the database is empty, but DATA_DIR (%s) holds an admin-token file, so this instance was used before. "+
+		"Likely causes: the PostgreSQL data directory was moved, renamed or not mounted, so a new empty one was created; "+
+		"the volume path or DATABASE_URL points at the wrong database; "+
+		"a PostgreSQL upgrade was left half done; "+
+		"or this instance never finished its first start. "+
+		"Nothing has been written to the database. Point the app at the right database, or finish the upgrade "+
+		"(https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL), and start again. "+
+		"If an empty database is what you want, set ALLOW_EMPTY_DATABASE=true for one start, then remove it and recreate the container "+
+		"(docker compose up -d), because a plain restart keeps the old value", dataDir)
 }

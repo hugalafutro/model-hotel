@@ -41,6 +41,7 @@ type Config struct {
 	MetricsToken         string
 	AllowHTTPProviders   bool
 	AllowEmbed           bool
+	AllowEmptyDatabase   bool
 	RateLimitEnabled     bool
 	RateLimitIPRPS       float64
 	RateLimitIPBurst     int
@@ -169,6 +170,7 @@ func Load() (*Config, error) {
 		MetricsToken:         os.Getenv("METRICS_TOKEN"),
 		AllowHTTPProviders:   BoolEnv("ALLOW_HTTP_PROVIDERS", false),
 		AllowEmbed:           BoolEnv("ALLOW_EMBED", false),
+		AllowEmptyDatabase:   BoolEnv("ALLOW_EMPTY_DATABASE", false),
 		RateLimitEnabled:     BoolEnv("RATE_LIMIT_ENABLED", true),
 		RateLimitIPRPS:       min(max(envNumber("RATE_LIMIT_IP_RPS", 30.0, parseFloat), 0), 10000),
 		RateLimitIPBurst:     min(max(envNumber("RATE_LIMIT_IP_BURST", 60, strconv.Atoi), 1), 10000),
@@ -287,6 +289,11 @@ func (c *Config) String() string {
 	// permanent "Read-Only Mode: false" row would be noise for normal deploys.
 	if c.DemoReadOnly {
 		rows = append(rows, configRow{"Read-Only Mode", "true"})
+	}
+	// A one-start override of the empty-database guard, shown while it is set
+	// so a variable left behind after that start is visible at every boot.
+	if c.AllowEmptyDatabase {
+		rows = append(rows, configRow{"Allow Empty DB", "true"})
 	}
 
 	// Calculate label column width (include "CORS Origins" to avoid

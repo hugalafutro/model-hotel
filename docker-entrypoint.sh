@@ -2,8 +2,10 @@
 set -e
 
 # Fix ownership of app-writable paths under /data.
-# Do NOT recurse into /data/pgdata — those files belong to the PostgreSQL
-# container and changing ownership would break it.
+# Do NOT recurse into /data: the PostgreSQL data folders under it (pgdata, and
+# the folders scripts/pg-upgrade.sh keeps beside it during and after an
+# upgrade) belong to the PostgreSQL container, and changing their ownership
+# would break it.
 mkdir -p /data/backups
 chown appuser:appuser /data
 chown appuser:appuser /data/backups

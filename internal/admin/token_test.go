@@ -869,3 +869,50 @@ func TestWriteTokenFileAtomic_FailureRemovesTempFile(t *testing.T) {
 		})
 	}
 }
+
+// TestTokenFileExists covers the startup guard's signal: only a non-empty
+// admin-token file counts as a previous start, a missing or empty one does not,
+// and a status error other than "does not exist" is returned to the caller.
+func TestTokenFileExists(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		got, err := TokenFileExists(t.TempDir())
+		if err != nil || got {
+			t.Fatalf("TokenFileExists() = %v, %v; want false, nil", got, err)
+		}
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "admin-token"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(dir)
+		if err != nil || got {
+			t.Fatalf("TokenFileExists() = %v, %v; want false, nil", got, err)
+		}
+	})
+
+	t.Run("present", func(t *testing.T) {
+		dir := t.TempDir()
+		if _, _, err := New(dir, ""); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(dir)
+		if err != nil || !got {
+			t.Fatalf("TokenFileExists() = %v, %v; want true, nil", got, err)
+		}
+	})
+
+	t.Run("stat error", func(t *testing.T) {
+		// A data directory that is a regular file makes the stat fail with
+		// ENOTDIR, which is not "does not exist".
+		notDir := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(notDir)
+		if !errors.Is(err, syscall.ENOTDIR) || got {
+			t.Fatalf("TokenFileExists() = %v, %v; want false, ENOTDIR", got, err)
+		}
+	})
+}

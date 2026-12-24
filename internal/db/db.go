@@ -78,8 +78,23 @@ var ErrMigrations = errors.New("migration refused")
 // reached as one it could not connect to.
 var ErrMigrationFailed = errors.New("failed to run migrations")
 
-// New creates a new DB instance, runs migrations, and returns the database connection.
+// New opens the database, runs migrations, and returns the database connection.
 func New(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB, error) {
+	db, err := Open(ctx, databaseURL, maxConns, minConns)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// Open connects to the database and waits until it answers, without touching
+// the schema: nothing is written, so a caller can inspect the store (IsEmpty)
+// before deciding to Migrate it.
+func Open(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse database URL: %w", err)
@@ -102,25 +117,50 @@ func New(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB
 
 	db := &DB{pool: pool}
 
-	// The pool is lazy, so this is the first round trip. Migrations run next
-	// and would report a store that is merely still starting as a failed
+	// The pool is lazy, so this is the first round trip. Migrations run after
+	// Open and would report a store that is merely still starting as a failed
 	// migration, so the wait comes first.
 	if err := db.WaitForReady(ctx, newReadyAttempts); err != nil {
 		pool.Close()
 		return nil, err
 	}
 
+	return db, nil
+}
+
+// Migrate applies every pending migration. The error wraps ErrMigrations when
+// a migration refused and ErrMigrationFailed for any other failure. The pool
+// stays open either way; the caller closes it.
+func (db *DB) Migrate(ctx context.Context) error {
 	if err := db.runMigrations(ctx); err != nil {
-		pool.Close()
 		// A migration that raised its own exception decided to refuse; anything
 		// else merely failed. Only the first is the operator's to resolve.
 		if IsRaisedException(err) {
-			return nil, fmt.Errorf("%w: %w", ErrMigrations, err)
+			return fmt.Errorf("%w: %w", ErrMigrations, err)
 		}
-		return nil, fmt.Errorf("%w: %w", ErrMigrationFailed, err)
+		return fmt.Errorf("%w: %w", ErrMigrationFailed, err)
 	}
+	return nil
+}
 
-	return db, nil
+// IsEmpty reports whether no migration has ever been applied here: the
+// schema_migrations ledger is missing, or it holds no row (a first migration
+// that failed leaves the table behind with nothing in it). Two queries, because
+// SQL cannot name a table that may not exist. The name resolves through
+// search_path, as the migration runner's does.
+func (db *DB) IsEmpty(ctx context.Context) (bool, error) {
+	var hasLedger bool
+	if err := db.pool.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&hasLedger); err != nil {
+		return false, fmt.Errorf("failed to look for schema_migrations: %w", err)
+	}
+	if !hasLedger {
+		return true, nil
+	}
+	var hasRows bool
+	if err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations)`).Scan(&hasRows); err != nil {
+		return false, fmt.Errorf("failed to count schema_migrations: %w", err)
+	}
+	return !hasRows, nil
 }
 
 // Close closes the database connection pool.

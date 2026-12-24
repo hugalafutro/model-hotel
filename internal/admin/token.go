@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +69,21 @@ func New(dataDir, initialToken string) (*Manager, bool, error) {
 	}
 
 	return m, isNew, nil
+}
+
+// TokenFileExists reports whether dataDir holds a non-empty admin-token file,
+// the sign that this instance has started before. An empty file counts as
+// missing, as New treats it. A file that does not exist is false; any other
+// error reading its status is returned.
+func TokenFileExists(dataDir string) (bool, error) {
+	info, err := os.Stat(filepath.Join(dataDir, "admin-token"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Size() > 0, nil
 }
 
 // Token returns the plain admin token.
