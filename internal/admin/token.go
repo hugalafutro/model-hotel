@@ -71,19 +71,17 @@ func New(dataDir, initialToken string) (*Manager, bool, error) {
 	return m, isNew, nil
 }
 
-// TokenFileExists reports whether dataDir holds a non-empty admin-token file,
-// the sign that this instance has started before. An empty file counts as
-// missing, as New treats it. A file that does not exist is false; any other
-// error reading its status is returned.
+// TokenFileExists reports whether dataDir holds an admin-token entry, the sign
+// that this instance has started before. Any entry counts, also an empty file
+// or a symbolic link whose target is gone: each shows that a token was once
+// kept there, and the startup guard that reads this leans towards refusing. A
+// missing entry is false; any other error reading its status is returned.
 func TokenFileExists(dataDir string) (bool, error) {
-	info, err := os.Stat(filepath.Join(dataDir, "admin-token"))
+	_, err := os.Lstat(filepath.Join(dataDir, "admin-token"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return info.Size() > 0, nil
+	return err == nil, err
 }
 
 // Token returns the plain admin token.

@@ -204,7 +204,7 @@ func guardAndMigrate(ctx context.Context, database *db.DB, cfg *config.Config, u
 }
 
 // checkEmptyDatabase decides whether startup may set up an empty database.
-// usedBefore is true when dataDir holds a non-empty admin-token file, which is
+// usedBefore is true when dataDir holds an admin-token file, which is
 // written only after the first successful migration; empty is true when the
 // database has never been migrated. Both together mean the database this
 // instance used before is not the one it reached, and migrating would quietly

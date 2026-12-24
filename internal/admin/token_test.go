@@ -870,9 +870,10 @@ func TestWriteTokenFileAtomic_FailureRemovesTempFile(t *testing.T) {
 	}
 }
 
-// TestTokenFileExists covers the startup guard's signal: only a non-empty
-// admin-token file counts as a previous start, a missing or empty one does not,
-// and a status error other than "does not exist" is returned to the caller.
+// TestTokenFileExists covers the startup guard's signal: any admin-token entry
+// counts as a previous start (also an empty file or a dangling symbolic link),
+// a missing one does not, and a status error other than "does not exist" is
+// returned to the caller.
 func TestTokenFileExists(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
 		got, err := TokenFileExists(t.TempDir())
@@ -887,8 +888,19 @@ func TestTokenFileExists(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := TokenFileExists(dir)
-		if err != nil || got {
-			t.Fatalf("TokenFileExists() = %v, %v; want false, nil", got, err)
+		if err != nil || !got {
+			t.Fatalf("TokenFileExists() = %v, %v; want true, nil", got, err)
+		}
+	})
+
+	t.Run("dangling symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, "admin-token")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(dir)
+		if err != nil || !got {
+			t.Fatalf("TokenFileExists() = %v, %v; want true, nil", got, err)
 		}
 	})
 
