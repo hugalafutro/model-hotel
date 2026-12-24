@@ -27,7 +27,7 @@ APP_ADVISORY=${APP_ADVISORY:-}
 FRONTDESK_ADVISORY=${FRONTDESK_ADVISORY:-}
 BACKLOG=${BACKLOG:-}
 DIGEST_FILE=${DIGEST_FILE:-}
-POSTGRES_LINE=${POSTGRES_LINE:-}
+POSTGRES_LINES=${POSTGRES_LINES:-}
 RUN_URL=${RUN_URL:-}
 STATUS_DIR=${STATUS_DIR:-refresh-status}
 # Defaults true so a caller that does not set it keeps the old wording: every
@@ -185,18 +185,20 @@ done
     cat "$DIGEST_FILE"
   fi
 
-  # The database image is scanned for information only: it is not built here, it
-  # is not in the Security tab, and nothing above gates on it. It is reported
-  # because our images ship only the psql client, so a server-side PostgreSQL CVE
-  # can only ever land here, where nothing else would have looked.
-  if [ -n "$POSTGRES_LINE" ]; then
+  # The database images (PostgreSQL 16 and 18, one line each) are scanned for
+  # information only: they are not built here, they are not in the Security tab,
+  # and nothing above gates on them. They are reported because our images ship
+  # only the psql client, so a server-side PostgreSQL CVE can only ever land
+  # here, where nothing else would have looked.
+  if [ -n "$POSTGRES_LINES" ]; then
     echo
-    echo "### The stack's database image"
+    echo "### The stack's database images"
     echo
-    echo "$POSTGRES_LINE"
+    printf '%s\n' "$POSTGRES_LINES" | sed '/^$/d; s/^/- /'
     echo
-    echo "Not built by this repo, so no rebuild here changes it. The compose tag floats, so a"
-    echo "\`docker compose pull\` picks up whatever upstream has published."
+    echo "Not built by this repo, so no rebuild here changes them. The compose tag floats within the"
+    echo "major that \`POSTGRES_MAJOR\` picks, so a \`docker compose pull\` picks up whatever upstream"
+    echo "has published for it."
   fi
 
   echo
