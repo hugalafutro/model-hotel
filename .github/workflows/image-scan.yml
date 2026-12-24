@@ -208,7 +208,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          default=$(sed -n 's/.*image:[[:space:]]*postgres:\${POSTGRES_MAJOR:-\([0-9]*\)}-alpine.*/\1/p' docker-compose.yml)
+          default=$(sed -n 's/.*image:[[:space:]]*postgres:[$]{POSTGRES_MAJOR:-\([0-9]*\)}-alpine.*/\1/p' docker-compose.yml)
           fresh=$(sed -n 's/^POSTGRES_MAJOR=\([0-9]*\)$/\1/p' .env.example)
           for major in "$default" "$fresh"; do
             case "$major" in

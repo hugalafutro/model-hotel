@@ -1030,15 +1030,16 @@ jobs:
       - name: PostgreSQL upgrade script tests
         id: pgupgrade
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.pgupgrade != 'false' }}
-        timeout-minutes: 75
+        timeout-minutes: 45
         env:
           TMPDIR: ${{ runner.temp }}
         run: scripts/ci/test-pg-upgrade.sh model-hotel:ci
 
       # The harness prints only the tail of a failed scenario's log, and
-      # nothing at all when the step times out.
+      # nothing at all when the step times out or the job is cancelled under it
+      # (the job's own time limit), so the logs are uploaded in both cases.
       - name: Upload upgrade test logs
-        if: ${{ !cancelled() && steps.pgupgrade.outcome == 'failure' }}
+        if: ${{ always() && (steps.pgupgrade.outcome == 'failure' || steps.pgupgrade.outcome == 'cancelled') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pg-upgrade-test-logs
