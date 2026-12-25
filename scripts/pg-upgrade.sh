@@ -836,17 +836,26 @@ do_swap() {
 		;;
 	esac
 	if ((SIG != 0)); then exit "$SIG"; fi
+	# Both renames are done. A helper that did not end cleanly (killed before its sync, or
+	# lost by Docker) may have left them unwritten, and nothing here can tell why it ended
+	# that way: write them out now, and stop for a person to look before PostgreSQL starts
+	# on the new folder.
+	if [[ $rc != 0 ]]; then
+		fs check 0:0 sync >/dev/null 2>&1 || true
+		die "The data folders were swapped, but the helper that renamed them ended with status $rc, not 0. The run stops here, before PostgreSQL $T starts, so that you can look first." \
+			"Check that the disk is healthy and what Docker logged (a container killed for lack of memory, a restarted Docker daemon), then go on or go back with the commands below."
+	fi
 }
 # set_env: POSTGRES_MAJOR=$T in .env, atomically, checked before and after.
 set_env() {
 	new_env "$T" || die "Could not prepare the .env change; .env was not changed."
 	chown --reference=.env -- "$TMPENV" 2>/dev/null || true
-	sync -- "$TMPENV" || true
+	sync -- "$TMPENV" || sync || die "Could not write the new .env to disk; .env was not changed."
 	mv -f -- "$TMPENV" .env
 	TMPENV=''
 	STAGE=envset
 	PIN=''
-	sync -- . || true
+	sync -- . || sync || true
 	local want=J$T
 	[[ $(docker compose config --format json) == "${!want}" ]] ||
 		die "After the change, docker compose reads a different configuration than expected (did something else edit .env?)."
@@ -886,20 +895,21 @@ start_log() {
 write_pgup() {
 	fsin files "$OWNER" 'umask 077; f=/d/pg-upgrade/$1; : >"$f.partial"; chmod 600 "$f.partial"; cat >"$f.partial"; sync; mv -f "$f.partial" "$f"' "$1"
 }
-# no_other_clients: the app is stopped, so any other session on the database (a sidecar from
+# no_other_clients: the app is stopped, so any other session on the server (a sidecar from
 # an override, a tool on a published port) could write a change that the dump and the
-# fingerprint both miss. Waits a little for sessions that are just closing.
+# fingerprint both miss. A session on another database of the server counts too: it could
+# put a table there after step 9 found none. Waits a little for sessions that are just closing.
 no_other_clients() {
 	local i who
 	for ((i = 0; i < 15; i++)); do
-		who=$(psql_in db <<<"SELECT coalesce(string_agg(coalesce(nullif(application_name, ''), 'a program') || ' from ' || coalesce(host(client_addr), 'inside the db container'), ', '), '')
-			FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid();") ||
+		who=$(psql_in db <<<"SELECT coalesce(string_agg(coalesce(nullif(application_name, ''), 'a program') || ' from ' || coalesce(host(client_addr), 'inside the db container') || CASE WHEN datname <> current_database() THEN ' on the database ' || datname ELSE '' END, ', '), '')
+			FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid();") ||
 			die "Could not read the open sessions of the database (message above)."
 		if [[ -z $who ]]; then return 0; fi
 		sleep 1
 	done
-	die "Another program is connected to the database ($who). A change it makes during the upgrade could be lost." \
-		"Stop that program (anything other than the Model Hotel app that uses this database), then run this script again."
+	die "Another program is connected to the database server ($who). A change it makes during the upgrade could be lost." \
+		"Stop that program (anything other than the Model Hotel app that uses this database server), then run this script again."
 }
 # dump_and_stop: dumps the 16 database, reads BEFORE (its fingerprint) and stops the server,
 # with proof that nothing changed from just before the dump until the stop. The session
@@ -1030,11 +1040,21 @@ APP=$(service "$J18" app) || die "The compose project $P has no app service." "R
 # anything is known about the configured version, so that a refusal here prints no advice
 # to start the stack: under the name this run reads, that would be the second server.
 PHYS=$(pwd -P)
-users=$(docker ps -a --filter "volume=$DATA/pgdata" --filter "volume=$PHYS/.data/pgdata" --format '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.project"}}') ||
+users=$(docker ps -a --filter "volume=$DATA/pgdata" --filter "volume=$PHYS/.data/pgdata" --format '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Label "com.docker.compose.oneoff"}}') ||
 	die "Could not list the containers that use $DATA/pgdata (message above)." "Check that Docker works (docker info), then run this script again."
-while IFS='|' read -r cname cstate cproj; do
-	if [[ -z $cname || $cproj == "$P" ]]; then continue; fi
-	if [[ -z $cproj && ($cstate == exited || $cstate == created || $cstate == dead) ]]; then continue; fi
+while IFS='|' read -r cname cstate cproj csvc coneoff; do
+	if [[ -z $cname ]]; then continue; fi
+	live=1
+	if [[ $cstate == exited || $cstate == created || $cstate == dead ]]; then live=0; fi
+	if [[ $cproj == "$P" ]]; then
+		# The db container itself, or one that runs nothing. Any other container of this
+		# project on the same files (a second service, the leftover of a renamed one, a
+		# 'compose run') is stopped neither by this script nor by the commands it prints.
+		if [[ $live == 0 || ($csvc == db && $coneoff != True) ]]; then continue; fi
+		die "The container $cname also uses the data folder .data/pgdata, and it is not the db container of this compose project. This script stops only the app and the database, so $cname would keep the files in use while they are moved." \
+			"Stop it (docker stop $cname), or take the data folder out of that service, then run this script again."
+	fi
+	if [[ -z $cproj && $live == 0 ]]; then continue; fi
 	hints=("Run this script the way that stack was started: with the same COMPOSE_PROJECT_NAME and COMPOSE_FILE (sudo drops them; in .env they are always read).")
 	if [[ $cstate == exited || $cstate == created || $cstate == dead ]]; then
 		hints+=("If $cname is a leftover that nothing uses any more, remove it, then run this script again: docker rm $cname")
@@ -1459,7 +1479,7 @@ cid=$(dc ps -q db)
 [[ $cid =~ ^[0-9a-f]{12,}$ ]] || die "Could not find the one running db container."
 read_db_env "$cid"
 info=$(psql_in db <<<"SELECT current_setting('server_version_num')::int / 10000, pg_get_userbyid(datdba) = current_user, pg_database_size(oid),
-	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN (current_database(), 'postgres')), '')
+	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname NOT IN (current_database(), 'postgres', 'template0', 'template1')), '')
 	FROM pg_database WHERE datname = current_database();") ||
 	die "Could not connect to PostgreSQL 16 as POSTGRES_USER (message above). The role may not exist." "The role named by POSTGRES_USER must exist and own POSTGRES_DB."
 IFS='|' read -r major owner size others <<<"$info"
@@ -1476,7 +1496,7 @@ roles=$(psql_in db <<<"SELECT coalesce(string_agg(rolname, ', ' ORDER BY rolname
 # into a default database would be left behind without a word. PostgreSQL's own objects have
 # an object ID below 16384, so anything from there on in a system catalog of that database
 # is the operator's (the schemas of temporary tables aside, which PostgreSQL keeps).
-defaults=$(psql_in db <<<"SELECT datname FROM pg_database WHERE datname IN ('postgres', 'template1') AND datname <> current_database() AND datallowconn ORDER BY 1;") ||
+defaults=$(psql_in db <<<"SELECT datname FROM pg_database WHERE datname IN ('postgres', 'template0', 'template1') AND datname <> current_database() AND datallowconn ORDER BY 1;") ||
 	die "Could not list the default databases of the server (message above)."
 for d in $defaults; do
 	objs=$(pg_in db sh -c 'exec psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$d" <<<"SELECT format('SELECT %L FROM pg_catalog.%I WHERE %s LIMIT 1', c.relname, c.relname, CASE c.relname

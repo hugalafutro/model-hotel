@@ -48,10 +48,10 @@ readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:
 
 SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
-REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project no-dotenv db-image-pinned
+REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project sidecar no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked no-terminal)
-FAILURE_CASES=(kill truncate disk client default-db extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk client default-db template-db extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -899,6 +899,12 @@ refusal_case() {
     printf 'POSTGRES_MAJOR=18\n' >>"$FX/.env"
     PGUP_ENV=("COMPOSE_PROJECT_NAME=${P}x")
     ere="not part of the compose project this run reads [(]${P}x[)]: it belongs to the compose project ${P}[.]" ;;
+  sidecar)
+    # A second service of the same compose project on the same files. The script stops only
+    # the app and the database, and so do the commands it prints.
+    write_override "$IMAGE" '' $'  sidecar:\n    image: postgres:16-alpine\n    entrypoint: ["sleep", "600"]\n    network_mode: none\n    stop_grace_period: 1s\n    volumes:\n      - ./.data/pgdata:/var/lib/postgresql/data:ro'
+    docker compose up -d sidecar >/dev/null 2>&1 || fail "refusal $c: could not start the second service"
+    ere="The container $P-sidecar-1 also uses the data folder [.]data/pgdata, and it is not the db container" ;;
   no-dotenv)
     PGUP_ENV=(COMPOSE_DISABLE_ENV_FILE=1)
     ere='COMPOSE_DISABLE_ENV_FILE is set' ;;
@@ -991,6 +997,9 @@ refusal_case() {
     if [ -n "$left" ] || docker network inspect "${P}x_default" >/dev/null 2>&1; then
       fail "refusal $c: the refused run made containers or a network for the project ${P}x"
     fi ;;
+  sidecar)
+    docker compose rm -sf sidecar >/dev/null 2>&1 || fail "refusal $c: could not remove the second service"
+    write_override ;;
   db-image-pinned | database-url | old-app-image | env-file | wal-env | wal-args | nested-mount | db-user) write_override ;;
   tablespace)
     psql_db <<<'DROP TABLESPACE pgup_ts;' || fail "refusal $c: could not drop the tablespace" ;;
@@ -1491,10 +1500,11 @@ EOF
     df_shim
     pgup fail-disk --yes ;;
   client)
-    # Another session on the database once the app is stopped: a change it made
-    # during the upgrade would be in neither the dump nor the fingerprint.
-    ere='STOPPED at Step 9: Another program is connected to the database'
-    docker compose exec -T db sh -c 'exec psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT pg_sleep(900)"' >/dev/null 2>&1 &
+    # Another session on the server once the app is stopped: a change it made during
+    # the upgrade would be in neither the dump nor the fingerprint. It sits on the default
+    # "postgres" database, where it could put a table after the script found none.
+    ere='STOPPED at Step 9: Another program is connected to the database server [(]psql from inside the db container on the database postgres[)]'
+    docker compose exec -T db sh -c 'exec psql -X -q -U "$POSTGRES_USER" -d postgres -c "SELECT pg_sleep(900)"' >/dev/null 2>&1 &
     spid=$!
     for ((i = 0; i < 30; i++)); do
       [ "$(psql_db <<<"SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(900)%' AND pid <> pg_backend_pid();")" = 1 ] && break
@@ -1516,6 +1526,14 @@ EOF
     live_ident >"$FX/work/f-$c.0"
     : >"$FX/work/fired"
     pgup fail-default-db --yes ;;
+  template-db)
+    # A database of the operator's that is marked as a template. The list of other
+    # databases must not skip it: the dump does not carry it.
+    ere='STOPPED at Step 9: The server also holds other databases [(]pgup_forms[)]'
+    psql_db <<<'CREATE DATABASE pgup_forms IS_TEMPLATE true;' || fail "failure $c: could not create a template database"
+    live_ident >"$FX/work/f-$c.0"
+    : >"$FX/work/fired"
+    pgup fail-template-db --yes ;;
   extra-role)
     # A role the operator made. The dump carries no roles: it would be gone on 18.
     ere='STOPPED at Step 9: The server has other roles [(]pgup_reader[)]'
@@ -1655,6 +1673,8 @@ SH
   assert_on 16 none
   [ "$c" != swap ] || rw_sh <<<'rmdir /d/pgdata-pg16'
   [ "$c" != extra-role ] || psql_db <<<'DROP ROLE pgup_reader;' || fail "failure $c: could not drop the role"
+  [ "$c" != template-db ] || psql_db <<<'ALTER DATABASE pgup_forms IS_TEMPLATE false; DROP DATABASE pgup_forms;' ||
+    fail "failure $c: could not drop the template database"
   [ "$c" != late-write ] || psql_db <<<'ALTER SYSTEM RESET autovacuum_naptime; SELECT pg_reload_conf();' >/dev/null ||
     fail "failure $c: could not reset autovacuum_naptime"
   [ "$c" != default-db ] ||
@@ -1835,10 +1855,29 @@ EOF
   dir_facts
   [ "${INO[pgdata]}" = "$PRE_INO16" ] || fail "the way back did not bring back the 16 folder"
   [ "${VER[pgdata-pg18-rolledback]}" = 18 ] || fail "the way back did not park the 18 data as .data/pgdata-pg18-rolledback"
-  # 3. The same for a rollback: the 16 data differs from the record once it starts.
+  # 3. The helper that renames the folders does both renames and then ends with a status
+  # other than 0, as when it is killed before its sync. The run stops before PostgreSQL 18
+  # starts, and the printed way on works.
   pre_upgrade
-  pgup upgrade-3 --yes
-  assert_upgraded loose
+  docker_shim <<'EOF'
+case " $* " in
+*" --name $P-pgup-swap "*)
+  "$real" "$@"
+  : >"$MARK"
+  exit 137 ;;
+esac
+EOF
+  pgup swap-status --yes
+  PGUP_ENV=()
+  [ -e "$FX/shim/fired" ] || fail "swap-status: the swap never ran through the shim, so this case proves nothing"
+  rm -rf "$FX/shim"
+  expect_rc 3 "a swap helper that ends with status 137"
+  out_has 'STOPPED at Step 15: The data folders were swapped, but the helper that renamed them ended with status 137' "a swap helper that ends with status 137"
+  [ "$(app_running)" = false ] || fail "a swap helper that ends with status 137: the app is running"
+  env_check 16 loose
+  printed_block "$OUT" 'To go on with 18' | run_printed
+  assert_on 18 18 loose
+  # 4. As 2, for a rollback: the 16 data differs from the record once it starts.
   rw_sh <<<'rm -rf /d/pgdata-pg18-rolledback'
   pre_rollback
   after_swap_shim 16

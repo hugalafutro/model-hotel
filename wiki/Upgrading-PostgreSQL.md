@@ -249,6 +249,11 @@ Every refusal below changes nothing. The app keeps running.
   same for `COMPOSE_PROJECT_NAME`, `COMPOSE_PROFILES` or `COMPOSE_PATH_SEPARATOR`): the value
   holds a character such as a quote or a `$`. Put the variable in `.env` instead, where
   `docker compose` reads it too, and unset it in the shell.
+- `The container <name> also uses the data folder .data/pgdata, and it is not the db container
+  of this compose project`: another running container of your stack has the database folder
+  mounted (a second service you added, the leftover of a renamed service, a
+  `docker compose run`). The script stops only the app and the database. Stop that container,
+  or take the folder out of that service, then run the script again.
 - `The container <name> uses the data folder .data/pgdata, but it is not part of the compose
   project this run reads`: the stack was started under another project name than the one the
   script sees, for example with `docker compose -p <name>`, or with `COMPOSE_PROJECT_NAME`
@@ -499,8 +504,8 @@ The script's exit code says what happened to your data:
 From step 8 until the folders are swapped, a problem stops the run with a line such as:
 
 ```text
-STOPPED at Step 9: Another program is connected to the database (psql from inside the db container). A change it makes during the upgrade could be lost.
-  Stop that program (anything other than the Model Hotel app that uses this database), then run this script again.
+STOPPED at Step 9: Another program is connected to the database server (psql from inside the db container). A change it makes during the upgrade could be lost.
+  Stop that program (anything other than the Model Hotel app that uses this database server), then run this script again.
 
 Your PostgreSQL 16 data in .data/pgdata was not changed. To bring the deployment back:
     cd <your folder>
@@ -528,7 +533,8 @@ anything else.
 Common stops before the swap:
 
 - **Step 9, another program is connected.** With the app stopped, nothing else may use the
-  database, or a change it makes could be missing from the backup. The script waits up to 15
+  database server (also not another database on it, such as `postgres`), or a change it makes
+  could be missing from the backup. The script waits up to 15
   seconds, then names the program and where it connects from. Stop that program (an admin
   tool, a sidecar from an override, a tool on a published port), then run the script again.
 - **Step 9 or 11, not enough free space.** Before the backup it needs 2.5 times the database
@@ -568,6 +574,12 @@ Common stops before the swap:
   crashed earlier and was never stopped cleanly. Start it once and stop it cleanly
   (`docker compose up -d db`, then `docker compose stop -t 300 db`), bring the app back with the
   printed commands, then run the script again.
+
+- **Step 15, the folders were swapped, but the helper did not end cleanly.** `The data folders
+  were swapped, but the helper that renamed them ended with status ...`. Both renames are
+  done and nothing was deleted, but the small container that did them was killed or lost
+  before it reported back. Check that the disk is healthy and what Docker logged, then use
+  the printed commands to go on with 18 or to go back to 16 (next section).
 
 ### If it stops at or after the swap (exit 3)
 
