@@ -136,8 +136,8 @@ note_volumes() {
 # an x at its end is the "other project" of refusals/other-project: nothing may exist
 # under it, and what a script that did not refuse made there is removed too.
 teardown() {
-  local p=$1 fx=$2 ids n q
-  [[ $p == mh-pgup-*-$$ && $fx == "$TMP_ROOT"/mh-pgup-* ]] || return 0
+  local p=$1 fx=$2 pid=${3:-$$} ids n q
+  [[ $p == mh-pgup-*-$pid && $fx == "$TMP_ROOT"/mh-pgup-* ]] || return 0
   note_volumes "$p" "$fx"
   if [ -f "$fx/docker-compose.yml" ]; then
     (cd "$fx" && COMPOSE_PROJECT_NAME=$p "$REAL_DOCKER" compose down -v --remove-orphans -t 10) >/dev/null 2>&1 || true
@@ -162,6 +162,21 @@ teardown() {
     "$REAL_DOCKER" run --rm --network none -v "$fx:/w" --entrypoint sh "$IMG16" -c 'rm -rf /w/.data' >/dev/null 2>&1 || true
     rm -rf "$fx"
   fi
+}
+
+# sweep_stale: a run that was killed outright, or cut short by a reboot, never reached its
+# trap. Its stacks are still there, and the restart policy of the compose file brings them
+# back with the Docker daemon. Removes the fixtures of runs whose process is gone.
+sweep_stale() {
+  local p fx pid
+  while IFS='|' read -r p fx; do
+    pid=${p##*-}
+    [[ $p == mh-pgup-*-$pid && $pid =~ ^[0-9]+$ && $fx == "$TMP_ROOT"/mh-pgup-* ]] || continue
+    ! grep -qsa 'test-pg-upgrade' "/proc/$pid/cmdline" || continue
+    echo "Removing what an earlier run that did not finish left behind: $p ($fx)"
+    teardown "$p" "$fx" "$pid"
+  done < <("$REAL_DOCKER" ps -a --filter 'label=com.docker.compose.project' \
+    --format '{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
 }
 
 # shellcheck disable=SC2329 # invoked via trap
@@ -839,6 +854,15 @@ sc_check_only() {
   same_snapshot "$FX/work/s0" "$FX/work/s1" "--check"
   no_helpers
   assert_on 16 none
+  # An override that only passes DATABASE_URL through, with nothing set in the shell: compose
+  # prints it as null and the app container gets no such variable, so there is nothing to refuse.
+  unset DATABASE_URL
+  write_override "$IMAGE" $'    environment:\n      DATABASE_URL:'
+  [ "$(docker compose config --format json | jq -r '.services.app.environment | has("DATABASE_URL") and .DATABASE_URL == null')" = true ] ||
+    fail "compose does not print a passed-through, unset DATABASE_URL as null"
+  pgup check-passthrough --check
+  expect_rc 0 "--check with DATABASE_URL passed through and unset"
+  write_override
   # Control: the same --check must refuse when there is something to refuse.
   rw_sh <<<'mkdir /d/pgdata-18.new'
   pgup check-control --check
@@ -1069,7 +1093,8 @@ sc_startup_guard() {
 sc_upgrade() {
   fixture_up
   # Lives in the 16 data folder, not in a dump: the upgrade must say it is not carried over.
-  psql_db <<<"ALTER SYSTEM SET work_mem = '8MB';"
+  # autovacuum_naptime: the pause before a second dump is read from the server.
+  psql_db <<<"ALTER SYSTEM SET work_mem = '8MB'; ALTER SYSTEM SET autovacuum_naptime = '2s'; SELECT pg_reload_conf();" >/dev/null
   pre_upgrade
   # A program changes the database once, at the moment the script stops it, when no session
   # check can see it any more: a row, an index (the schema only) and a large object. None
@@ -1090,6 +1115,7 @@ EOF
   rm -rf "$FX/shim"
   PGUP_ENV=()
   out_has 'changed while it was dumped' "upgrade (a change at the moment of the stop is noticed)"
+  out_has "background maintenance 2 seconds to start again" "upgrade (the pause before the second dump is the server's autovacuum_naptime)"
   assert_upgraded
   [ "$(psql_db <<<"SELECT (SELECT count(*) FROM providers WHERE name = 'pgup-late'), (SELECT count(*) FROM pg_indexes WHERE indexname = 'pgup_late_idx'), (SELECT count(*) FROM pg_largeobject_metadata WHERE oid = 424242);")" = '1|1|1' ] ||
     fail "the row, the index or the large object made at the moment of the stop did not arrive on PostgreSQL 18"
@@ -1529,6 +1555,7 @@ EOF
     # more. The script must notice it each time on the stopped data, throw the dump away
     # and dump again, and give up after three tries with nothing but the 16 data in place.
     ere='STOPPED at Step 10: The 16 database kept changing while it should be idle'
+    psql_db <<<"ALTER SYSTEM SET autovacuum_naptime = '2s'; SELECT pg_reload_conf();" >/dev/null # a short pause between the tries
     docker_shim <<'EOF'
 case " $* " in
 *" compose stop -t 300 db "*)
@@ -1628,6 +1655,8 @@ SH
   assert_on 16 none
   [ "$c" != swap ] || rw_sh <<<'rmdir /d/pgdata-pg16'
   [ "$c" != extra-role ] || psql_db <<<'DROP ROLE pgup_reader;' || fail "failure $c: could not drop the role"
+  [ "$c" != late-write ] || psql_db <<<'ALTER SYSTEM RESET autovacuum_naptime; SELECT pg_reload_conf();' >/dev/null ||
+    fail "failure $c: could not reset autovacuum_naptime"
   [ "$c" != default-db ] ||
     docker compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<<'DROP TABLE pgup_operator_notes;' ||
     fail "failure $c: could not drop the table in the postgres database"
@@ -1910,6 +1939,7 @@ run_scenario() {
   "sc_${SC//-/_}"
 }
 
+sweep_stale
 failed=()
 passed=0
 echo "Logs: $RUN_DIR"

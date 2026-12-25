@@ -539,12 +539,14 @@ Common stops before the swap:
 - **Step 10, the database kept changing.** The script notes the state of the database just
   before the dump, and checks on the stopped data that nothing was written since. When
   something was, it says `The 16 database changed while it was dumped`, throws that dump
-  away, starts the database once more and dumps it again. That is normal now and then:
-  PostgreSQL's own background maintenance (autovacuum) writes too. After three such rounds it
-  stops with `The 16 database kept changing while it should be idle`. Your 16 data is
-  untouched. Bring the app back with the printed commands, make sure nothing but the app uses
-  the database server (also not another database on it), wait a few minutes, then run the
-  script again.
+  away, starts the database once more, gives PostgreSQL's own background maintenance
+  (autovacuum) a minute to start again and finish, and dumps the database again. That is
+  normal now and then: autovacuum writes too. While autovacuum is at work the script waits
+  for it, up to ten minutes (`Waiting for the 16 database to become idle`). It stops with
+  `The 16 database kept changing while it should be idle` after three such rounds, or with
+  `The 16 database did not become idle within ten minutes`. Your 16 data is untouched. Bring
+  the app back with the printed commands, make sure nothing but the app uses the database
+  server (also not another database on it), wait a few minutes, then run the script again.
 - **Step 11 or 13, a copy of the dump went bad.** `The copy of the dump in ... does not match
   the checksum taken minutes ago (damaged or changed). The upgrade goes on only with both
   copies intact.` A file that changes by itself within minutes points at a failing disk, or

@@ -624,6 +624,11 @@ answer the script's questions), `timeout`, `sha256sum` and `flock`; the harness 
 them before it starts. There are 14 scenarios. A full run takes about 15 minutes on a
 GitHub runner and about 23 on a slower machine. The logs of each scenario stay in the folder printed at the end.
 
+A run removes its stacks when it ends, also when it fails or is interrupted. A run that was
+killed outright, or cut short by a reboot, cannot: its containers stay, and their restart policy
+brings them back with the Docker daemon. The next run removes them first and says so
+(`Removing what an earlier run that did not finish left behind`).
+
 `make shellcheck` runs the same pinned shellcheck image over `scripts/*.sh` and `scripts/ci/*.sh`
 as the `Workflow Lint` job.
 

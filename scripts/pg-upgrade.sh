@@ -908,19 +908,34 @@ no_other_clients() {
 # free one is read before the dump (once no open transaction holds one) and again from the
 # stopped data folder: equal means the dump, the fingerprint and the kept 16 folder all hold
 # the same database, whoever connected. Autovacuum takes transaction IDs too; then the dump
-# is thrown away, the server is started once more and all of it is done again. (A sequence
-# moved by a bare nextval() can take none: between the dump and the fingerprint step 14
-# still sees it, after the fingerprint the session checks are all there is.)
+# is thrown away, the server is started once more and all of it is done again. The stop
+# cancels an autovacuum worker that was not done, and PostgreSQL starts it again within
+# autovacuum_naptime: the script lets that time pass, so that the worker is seen and can
+# finish before the next dump, not during it. (A sequence moved by a bare nextval() can take
+# no transaction ID: between the dump and the fingerprint step 14 still sees it, after the
+# fingerprint the session checks are all there is.)
 dump_and_stop() {
-	local try i q xmin xmax busy
+	local try t0 told q xmin xmax busy nap
 	for ((try = 1; ; try++)); do
 		no_other_clients
-		for ((i = 0; ; i++)); do # up to a minute for autovacuum and open transactions to finish
+		t0=$SECONDS told=''
+		while :; do # up to ten minutes for autovacuum to finish
 			q=$(psql_in db <<<"SELECT pg_snapshot_xmin(s), pg_snapshot_xmax(s), (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'autovacuum worker') FROM pg_current_snapshot() s;") ||
 				die "Could not read the transaction state of the 16 database (message above)."
 			IFS='|' read -r xmin xmax busy <<<"$q"
 			[[ $xmin =~ ^[0-9]+$ && $xmax =~ ^[0-9]+$ ]] || die "Could not read the transaction state of the 16 database."
-			if [[ $xmin == "$xmax" && $busy == 0 ]] || ((i >= 60)); then break; fi
+			if [[ $xmin == "$xmax" && $busy == 0 ]]; then break; fi
+			if ((SECONDS - t0 >= 600)); then
+				# A worker that holds no transaction ID (a long plain vacuum) changes nothing a
+				# dump reads. With one held, a dump made now would be thrown away for certain.
+				if [[ $xmin == "$xmax" ]]; then break; fi
+				die "The 16 database did not become idle within ten minutes: PostgreSQL's background maintenance (autovacuum) is still at work, or a transaction is still open." \
+					"Wait until it is done (a prepared transaction has to be committed or rolled back first), then run this script again."
+			fi
+			if [[ -z $told ]] && ((SECONDS - t0 >= 15)); then
+				told=1
+				say "Waiting for the 16 database to become idle: PostgreSQL's background maintenance (autovacuum) is at work. This can take a few minutes."
+			fi
 			sleep 1
 		done
 		DUMP_TIME=$(date -u +%s)
@@ -935,7 +950,7 @@ dump_and_stop() {
 		[[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]] || die "PostgreSQL 16 did not shut down cleanly." "See why: $DCQ logs db"
 		controldata pgdata || die "Could not read the state of the stopped 16 database with pg_controldata (message above)."
 		[[ $CSTATE == 'shut down' ]] || die "PostgreSQL 16 did not shut down cleanly (state: $CSTATE)." "See why: $DCQ logs db"
-		if [[ $xmin == "$xmax" && $NEXTXID == "$xmax" ]]; then return 0; fi
+		if [[ $NEXTXID == "$xmax" ]]; then return 0; fi
 		fs files 1000:1000 'rm -f "/d/backups/$1"' "$PARTIAL" || die "Could not delete the outdated dump .data/backups/$PARTIAL."
 		PARTIAL=''
 		((try < 3)) || die "The 16 database kept changing while it should be idle: three times something wrote to it while it was dumped (autovacuum, or a program the session checks did not see)." \
@@ -945,6 +960,13 @@ dump_and_stop() {
 		wait_ready db || die "PostgreSQL 16 did not become ready within 5 minutes." "See why: $DCQ logs db"
 		cid=$(dc ps -q db)
 		[[ $cid =~ ^[0-9a-f]{12,}$ ]] || die "Could not find the one running db container."
+		nap=$(psql_in db <<<"SELECT CASE WHEN current_setting('autovacuum')::bool THEN least(ceil(extract(epoch FROM current_setting('autovacuum_naptime')::interval))::int, 300) ELSE 0 END;") ||
+			die "Could not read the autovacuum settings of the 16 database (message above)."
+		[[ $nap =~ ^[0-9]+$ ]] || die "Could not read the autovacuum settings of the 16 database."
+		if ((nap > 0)); then
+			say "Giving PostgreSQL's background maintenance $nap seconds to start again, so that it finishes before the next dump."
+			sleep "$nap"
+		fi
 	done
 }
 confirm_yes() {
@@ -1036,12 +1058,13 @@ appenv=$(envblock "$APP")
 dbenv=$(envblock "$DB18")
 url=$(envval "$appenv" DATABASE_URL)
 host=$(envval "$appenv" POSTGRES_HOST)
-[[ -z $url || $url == '""' ]] || die "DATABASE_URL is set for the app, so it may not use the bundled database." "This script only handles the bundled db service. Upgrade an external server with its own tools; if DATABASE_URL points at the bundled db, remove it and run this script again."
+# null: the variable is named without a value and the shell does not set it, so the container gets none.
+[[ -z $url || $url == '""' || $url == null ]] || die "DATABASE_URL is set for the app, so it may not use the bundled database." "This script only handles the bundled db service. Upgrade an external server with its own tools; if DATABASE_URL points at the bundled db, remove it and run this script again."
 [[ -z $host || $host == '"db"' ]] || die "POSTGRES_HOST for the app is $host, not \"db\"." "This script only handles the bundled db service. Upgrade an external server with its own tools."
 for k in POSTGRES_USER POSTGRES_DB; do
 	a=$(envval "$appenv" "$k")
 	d=$(envval "$dbenv" "$k")
-	[[ -n $a && $a == "$d" ]] || die "The app and the db service do not agree on $k (app: ${a:-unset}, db: ${d:-unset})." "Give both the same value (in .env or docker-compose.override.yml), check that the app works, then run this script again."
+	[[ -n $a && $a != null && $a == "$d" ]] || die "The app and the db service do not agree on $k (app: ${a:-unset}, db: ${d:-unset})." "Give both the same value (in .env or docker-compose.override.yml), check that the app works, then run this script again."
 done
 PORT=$(envval "$appenv" PORT)
 PORT=${PORT//\"/}
