@@ -191,10 +191,11 @@ func guardAndMigrate(ctx context.Context, database *db.DB, cfg *config.Config, u
 		return "startup: empty database refused", err
 	}
 	if err := database.Migrate(ctx); err != nil {
-		// A migration that REFUSED decided not to upgrade this install and its
-		// own message says what to rename; one that FAILED hit something that
-		// went wrong on its own (a timeout, an unreadable file, a statement the
-		// database rejected).
+		// A REFUSED run decided not to touch this database (a migration that
+		// will not upgrade this install, or a ledger that is another
+		// application's) and its own message says what the operator has to
+		// change; one that FAILED hit something that went wrong on its own (a
+		// timeout, an unreadable file, a statement the database rejected).
 		if errors.Is(err, db.ErrMigrations) {
 			return "startup: database migration refused", err
 		}

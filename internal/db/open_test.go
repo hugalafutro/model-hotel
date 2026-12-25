@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -100,5 +102,101 @@ func TestIsEmptyQueryErrors(t *testing.T) {
 	}
 	if empty, err := d.IsEmpty(ctx); err == nil || empty {
 		t.Fatalf("IsEmpty with an unreadable ledger = %v, %v; want false and an error", empty, err)
+	}
+}
+
+// TestMigrateRefusesForeignLedger checks that a schema_migrations table of
+// another application stops the runner before it writes anything: no checksum
+// column added to that ledger, no Model Hotel table built next to it.
+func TestMigrateRefusesForeignLedger(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name  string
+		setup []string
+	}{
+		{"another tool's layout", []string{
+			`CREATE TABLE schema_migrations (version bigint PRIMARY KEY, dirty boolean NOT NULL)`,
+			`INSERT INTO schema_migrations VALUES (20240101120000, false)`,
+		}},
+		{"another tool's layout, no rows", []string{
+			`CREATE TABLE schema_migrations (version bigint PRIMARY KEY, dirty boolean NOT NULL)`,
+		}},
+		{"the same layout, none of these migrations", []string{
+			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
+			`INSERT INTO schema_migrations (name) VALUES ('001_create_invoices.sql')`,
+		}},
+		{"a name column of another type", []string{
+			`CREATE TABLE schema_migrations (name integer PRIMARY KEY)`,
+			`INSERT INTO schema_migrations VALUES (1)`,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			url, err := SetupTestDB("db_foreign_ledger")
+			if err != nil {
+				t.Fatalf("failed to setup test DB: %v", err)
+			}
+			defer CleanupTestDB("db_foreign_ledger")
+			d, err := Open(ctx, url, 2, 1)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			defer d.Close()
+			for _, stmt := range tc.setup {
+				if _, err := d.Pool().Exec(ctx, stmt); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			err = d.Migrate(ctx)
+			if !errors.Is(err, ErrForeignLedger) || !errors.Is(err, ErrMigrations) {
+				t.Fatalf("Migrate = %v, want a refusal that wraps ErrForeignLedger and ErrMigrations", err)
+			}
+			var checksumAdded, tableBuilt bool
+			if err := d.Pool().QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'schema_migrations'::regclass AND attname = 'checksum'),
+					to_regclass('providers') IS NOT NULL
+			`).Scan(&checksumAdded, &tableBuilt); err != nil {
+				t.Fatal(err)
+			}
+			if checksumAdded || tableBuilt {
+				t.Fatalf("the refused run wrote to the database: checksum column added = %v, providers table built = %v", checksumAdded, tableBuilt)
+			}
+		})
+	}
+}
+
+// TestMigrateLedgerQueryErrors checks that a ledger the runner cannot inspect
+// is a failure, not a refusal and not a go-ahead.
+func TestMigrateLedgerQueryErrors(t *testing.T) {
+	ctx := context.Background()
+	url, err := SetupTestDB("db_ledger_errors")
+	if err != nil {
+		t.Fatalf("failed to setup test DB: %v", err)
+	}
+	defer CleanupTestDB("db_ledger_errors")
+	d, err := Open(ctx, url, 2, 1)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d.Close()
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := d.Migrate(cancelled); !errors.Is(err, ErrMigrationFailed) || !strings.Contains(err.Error(), "failed to look for schema_migrations") {
+		t.Fatalf("Migrate on a cancelled context = %v, want ErrMigrationFailed from the first ledger query", err)
+	}
+
+	// A ledger with a name column that cannot be read: the first query finds
+	// it, the second one fails.
+	for _, stmt := range []string{
+		`CREATE FUNCTION unreadable_ledger() RETURNS TABLE (name text) LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'unreadable' USING ERRCODE = 'data_exception'; END $$`,
+		`CREATE VIEW schema_migrations AS SELECT * FROM unreadable_ledger()`,
+	} {
+		if _, err := d.Pool().Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Migrate(ctx); !errors.Is(err, ErrMigrationFailed) || !strings.Contains(err.Error(), "failed to read schema_migrations") {
+		t.Fatalf("Migrate with an unreadable ledger = %v, want ErrMigrationFailed from the second ledger query", err)
 	}
 }

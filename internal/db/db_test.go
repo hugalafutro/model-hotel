@@ -544,10 +544,12 @@ func TestRunMigrations_DirEntry(t *testing.T) {
 	}
 	defer CleanupTestDB("db_dir_entry")
 
-	// Create DB with real FS first to get a working pool
-	d, err := New(ctx, testURL, 25, 5)
+	// Open without migrating: the mock set below is then the first one this
+	// database sees. A ledger filled by the real set holds none of the mock's
+	// names, and the runner refuses such a ledger as another application's.
+	d, err := Open(ctx, testURL, 25, 5)
 	if err != nil {
-		t.Fatalf("failed to create DB: %v", err)
+		t.Fatalf("failed to open DB: %v", err)
 	}
 	defer d.Close()
 
@@ -587,10 +589,12 @@ func TestRunMigrations_NonRegularFile(t *testing.T) {
 	}
 	defer CleanupTestDB("db_non_regular")
 
-	// Create DB with real FS first to get a working pool
-	d, err := New(ctx, testURL, 25, 5)
+	// Open without migrating: the mock set below is then the first one this
+	// database sees. A ledger filled by the real set holds none of the mock's
+	// names, and the runner refuses such a ledger as another application's.
+	d, err := Open(ctx, testURL, 25, 5)
 	if err != nil {
-		t.Fatalf("failed to create DB: %v", err)
+		t.Fatalf("failed to open DB: %v", err)
 	}
 	defer d.Close()
 
@@ -630,10 +634,12 @@ func TestRunMigrations_DotfileEntry(t *testing.T) {
 	}
 	defer CleanupTestDB("db_dotfile")
 
-	// Create DB with real FS first to get a working pool
-	d, err := New(ctx, testURL, 25, 5)
+	// Open without migrating: the mock set below is then the first one this
+	// database sees. A ledger filled by the real set holds none of the mock's
+	// names, and the runner refuses such a ledger as another application's.
+	d, err := Open(ctx, testURL, 25, 5)
 	if err != nil {
-		t.Fatalf("failed to create DB: %v", err)
+		t.Fatalf("failed to open DB: %v", err)
 	}
 	defer d.Close()
 
@@ -733,10 +739,12 @@ func TestRunMigrations_ReadFileError(t *testing.T) {
 	}
 	defer CleanupTestDB("db_read_file_err")
 
-	// Create DB with real FS first to get a working pool
-	d, err := New(ctx, testURL, 25, 5)
+	// Open without migrating: the mock set below is then the first one this
+	// database sees. A ledger filled by the real set holds none of the mock's
+	// names, and the runner refuses such a ledger as another application's.
+	d, err := Open(ctx, testURL, 25, 5)
 	if err != nil {
-		t.Fatalf("failed to create DB: %v", err)
+		t.Fatalf("failed to open DB: %v", err)
 	}
 	defer d.Close()
 
