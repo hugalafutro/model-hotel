@@ -46,7 +46,7 @@ readonly BOOT_TIMEOUT=240 SCRIPT_TIMEOUT=1800
 readonly BULK_ROWS=200000 SEED_ROWS=2000
 readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:]'
 
-SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
+SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard dashboard-route upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar sidecar-parent no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
@@ -1154,6 +1154,60 @@ sc_startup_guard() {
   wait_health || fail "with ALLOW_EMPTY_DATABASE=true the app did not start"
   [ "$(api_major)" = 16 ] || fail "the app is not on the empty 16 database"
   ! has_provider "$SENTINEL" || fail "the app still sees the old data; the empty database was not used"
+}
+
+# The guide's Route 3, step by step: a backup made in the dashboard on 16, a new empty data
+# folder for 18, ALLOW_EMPTY_DATABASE for the first start, the restore through the app, and
+# the way back. The script is not used.
+sc_dashboard_route() {
+  local status cid n i since fp
+  fixture_up
+  pre_upgrade
+  api_backup r3                    # step 1: the backup and its signature
+  add_provider "pgup-late-$TAG"    # recorded after the backup: the route loses it
+  docker compose stop -t 30 app db # step 2
+  # Step 3: the database gets a new, empty folder; the 16 folder stays as it is.
+  sed -i 's#^\( *- \)[.]/[.]data/pgdata:/var/lib/postgresql/data$#\1./.data/pgdata18:/var/lib/postgresql/data#' "$FX/docker-compose.yml"
+  grep -q '[.]/[.]data/pgdata18:/var/lib/postgresql/data' "$FX/docker-compose.yml" || fail "could not point the db service at .data/pgdata18"
+  printf 'POSTGRES_MAJOR=18\nALLOW_EMPTY_DATABASE=true\n' >>"$FX/.env" # step 4
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  docker compose up -d # step 5
+  wait_health || fail "the app did not start on the empty PostgreSQL 18 database"
+  [ "$(api_major)" = 18 ] || fail "/api/system reports PostgreSQL $(api_major), want 18"
+  grep -q 'startup: ALLOW_EMPTY_DATABASE is set' <<<"$(docker logs --since "$since" "$(docker compose ps -q app)" 2>&1)" ||
+    fail "the app log has no ALLOW_EMPTY_DATABASE warning"
+  ! has_provider "$SENTINEL" || fail "the app sees the old data before the restore: the new folder was not used"
+  cid=$(docker compose ps -q app)
+  n=$(docker inspect -f '{{.RestartCount}}' "$cid")
+  status=$(api_restore r3) # step 6
+  [ "$status" = 200 ] || fail "restoring the 16-made backup on 18 answered $status: $(cat "$FX/work/restore.json")"
+  for ((i = 0; i < 120; i++)); do
+    [ "$(docker inspect -f '{{.RestartCount}}' "$cid")" -gt "$n" ] && break
+    sleep 1
+  done
+  [ "$(docker inspect -f '{{.RestartCount}}' "$cid")" -gt "$n" ] || fail "the app did not restart after the restore"
+  wait_health || fail "the app did not come back after the restore"
+  sed -i '/^ALLOW_EMPTY_DATABASE=/d' "$FX/.env" # step 7
+  docker compose up -d
+  wait_health || fail "the app did not start without ALLOW_EMPTY_DATABASE after the restore"
+  # Step 8: on 18, with the data of the backup.
+  [ "$(api_major)" = 18 ] || fail "/api/system reports PostgreSQL $(api_major) after the restore, want 18"
+  [ "$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q db)")" = postgres:18-alpine ] || fail "the db container does not run postgres:18-alpine"
+  [ "$(ro_sh <<<'cat /d/pgdata18/PG_VERSION')" = 18 ] || fail ".data/pgdata18 is not a PostgreSQL 18 folder"
+  has_provider "$SENTINEL" || fail "the sentinel provider is missing after the restore"
+  ! has_provider "pgup-late-$TAG" || fail "the row written after the backup is there: nothing was restored"
+  fp=$(seed_fp)
+  [ "$fp" = "$SEED_FP" ] || fail "the seeded rows differ from the ones written on 16"
+  dir_facts
+  [ "${INO[pgdata]}" = "$PRE_INO16" ] && [ "${VER[pgdata]}" = 16 ] || fail "the 16 folder .data/pgdata was touched"
+  log "ok: restored on PostgreSQL 18 through the app, the 16 folder untouched"
+  # The way back: the old volume line, no POSTGRES_MAJOR.
+  docker compose stop -t 30 app db
+  sed -i 's#^\( *- \)[.]/[.]data/pgdata18:/var/lib/postgresql/data$#\1./.data/pgdata:/var/lib/postgresql/data#' "$FX/docker-compose.yml"
+  sed -i '/^POSTGRES_MAJOR=/d' "$FX/.env"
+  docker compose up -d
+  assert_on 16 none
+  has_provider "pgup-late-$TAG" || fail "after going back, the row written before the stop is missing"
 }
 
 sc_upgrade() {

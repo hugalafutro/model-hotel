@@ -622,7 +622,7 @@ so they only get a warning, and an image built on another branch is not noticed.
 
 The host needs docker with compose, `curl`, `jq`, `python3` (the pseudo-terminal cases use it to
 answer the script's questions), `timeout`, `sha256sum` and `flock`; the harness checks for all of
-them before it starts. There are 14 scenarios. A full run takes about 15 minutes on a
+them before it starts. There are 15 scenarios. A full run takes about 15 minutes on a
 GitHub runner and about 23 on a slower machine. The logs of each scenario stay in the folder printed at the end.
 
 A run removes its stacks when it ends, also when it fails or is interrupted. A run that was
