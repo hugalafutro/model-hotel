@@ -15,14 +15,23 @@ import (
 	"github.com/hugalafutro/model-hotel/internal/util"
 )
 
+// valueLayout mirrors runtime/metrics.Value field for field. The fields of
+// metrics.Value are unexported, so the tests build one through this mirror.
+// The mirror has to cover the whole struct: a shorter one makes the
+// conversion in value read past its end, and what it reads lands in Value's
+// pointer field, where the garbage collector follows it.
+type valueLayout struct {
+	kind    metrics.ValueKind
+	scalar  uint64
+	pointer unsafe.Pointer
+}
+
+// The build fails here when the mirror and metrics.Value differ in size.
+var _ = [1]struct{}{}[unsafe.Sizeof(valueLayout{})-unsafe.Sizeof(metrics.Value{})]
+
 // value constructs a metrics.Value with the given kind and scalar.
-// The fields of metrics.Value are unexported, so we use unsafe to build
-// test values matching the internal layout: {kind ValueKind, scalar uint64}.
 func value(kind metrics.ValueKind, scalar uint64) metrics.Value {
-	return *(*metrics.Value)(unsafe.Pointer(&struct {
-		kind   metrics.ValueKind
-		scalar uint64
-	}{kind, scalar}))
+	return *(*metrics.Value)(unsafe.Pointer(&valueLayout{kind: kind, scalar: scalar}))
 }
 
 // ---------------------------------------------------------------------------
