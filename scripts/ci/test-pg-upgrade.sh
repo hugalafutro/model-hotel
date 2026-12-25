@@ -1547,16 +1547,18 @@ EOF
 case " $* " in
 *" rm -f -v $P-pgup-check "*)
   : >"$MARK.stuck"
-  # A Docker CLI that is ended leaves no process behind. A child left here would keep the
-  # script's folder lock into the next case where "timeout" ends only this stand-in itself.
-  sleep 300 &
-  trap 'kill "$!"; exit 143' TERM
+  # The script's exit handler ignores TERM and this stand-in inherits that, so "timeout" has
+  # to KILL it, and where that ends only the stand-in itself the sleep lives on. It must not
+  # keep the script's folder lock (fd 9) or its log pipe; the case ends it afterwards.
+  sleep 300 9<&- >/dev/null 2>&1 &
+  echo "$!" >"$MARK.pid"
   wait "$!"
   : >"$MARK.outlived"
   exit 0 ;;
 esac
 EOF
     pgup fail-stuck-docker --yes
+    if [ -s "$FX/shim/fired.pid" ]; then kill -KILL "$(cat "$FX/shim/fired.pid")" 2>/dev/null || true; fi
     [ -e "$FX/shim/fired.stuck" ] || fail "failure $c: the hanging Docker call never ran, so this case proves nothing"
     [ ! -e "$FX/shim/fired.outlived" ] || fail "failure $c: the script waited five minutes for a Docker call that hung" ;;
   client)
