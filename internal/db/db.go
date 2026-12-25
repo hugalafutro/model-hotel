@@ -201,7 +201,8 @@ func (db *DB) Begin(ctx context.Context) (pgx.Tx, error) {
 // runner's does.
 func (db *DB) checkLedger(ctx context.Context, names []string) error {
 	// alone: no other table in the schema the ledger is in, or would be created in.
-	// built: the providers table is an ordinary table next to the ledger.
+	// built: the providers table is an ordinary table next to the ledger and has the
+	// two key columns the first migration gives it; the bare name is one others use.
 	var hasLedger, hasName, alone, built bool
 	if err := db.pool.QueryRow(ctx, `
 		WITH l AS (
@@ -218,9 +219,10 @@ func (db *DB) checkLedger(ctx context.Context, names []string) error {
 				SELECT 1 FROM pg_class c, ns
 				WHERE c.relnamespace = ns.oid AND c.relkind IN ('r', 'p') AND c.relname <> 'schema_migrations'
 			),
-			EXISTS (
-				SELECT 1 FROM pg_class c, ns
+			(
+				SELECT count(*) = 2 FROM pg_class c, ns, pg_attribute a
 				WHERE c.relnamespace = ns.oid AND c.relkind = 'r' AND c.relname = 'providers'
+					AND a.attrelid = c.oid AND a.attname IN ('encrypted_key', 'key_nonce') AND NOT a.attisdropped
 			)
 	`).Scan(&hasLedger, &hasName, &alone, &built); err != nil {
 		return fmt.Errorf("failed to look for schema_migrations: %w", err)
