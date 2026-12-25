@@ -138,6 +138,15 @@ func TestMigrateRefusesForeignLedger(t *testing.T) {
 			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
 			`CREATE TABLE invoices (id bigint PRIMARY KEY)`,
 		}},
+		{"no ledger, another application's tables", []string{
+			`CREATE TABLE invoices (id bigint PRIMARY KEY)`,
+		}},
+		{"the first migration's row next to a view named providers", []string{
+			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
+			`CREATE TABLE invoices (id bigint PRIMARY KEY)`,
+			`CREATE VIEW providers AS SELECT id FROM invoices`,
+			`INSERT INTO schema_migrations (name) VALUES ('001_init.sql')`,
+		}},
 		{"a name column of another type", []string{
 			`CREATE TABLE schema_migrations (name integer PRIMARY KEY)`,
 			`INSERT INTO schema_migrations VALUES (1)`,
@@ -166,13 +175,13 @@ func TestMigrateRefusesForeignLedger(t *testing.T) {
 			}
 			var checksumAdded, tableBuilt bool
 			if err := d.Pool().QueryRow(ctx, `
-				SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'schema_migrations'::regclass AND attname = 'checksum'),
-					to_regclass('providers') IS NOT NULL
+				SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('schema_migrations') AND attname = 'checksum'),
+					to_regclass('models') IS NOT NULL
 			`).Scan(&checksumAdded, &tableBuilt); err != nil {
 				t.Fatal(err)
 			}
 			if checksumAdded || tableBuilt {
-				t.Fatalf("the refused run wrote to the database: checksum column added = %v, providers table built = %v", checksumAdded, tableBuilt)
+				t.Fatalf("the refused run wrote to the database: checksum column added = %v, models table built = %v", checksumAdded, tableBuilt)
 			}
 		})
 	}

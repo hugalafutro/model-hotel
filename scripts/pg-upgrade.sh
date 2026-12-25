@@ -186,6 +186,10 @@ LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VER
 # text inside holds no $, backslash escape or backtick that those shells would change). It
 # goes to the project folder itself, as dcr does: the .env it changes is the one there.
 major_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test \"\$(cat /d/pgdata/PG_VERSION)\" = $1 || { echo \".env not changed: .data/pgdata is not PostgreSQL $1\"; exit 1; }' && sh -c \"if grep -Eq '$ENV_RE' .env; then sed -i -E 's/$ENV_RE.*/POSTGRES_MAJOR=$1/' .env; else printf '\\nPOSTGRES_MAJOR=$1\\n' >> .env; fi\""; }
+# up_cmd: start the deployment, only when .data/pgdata holds a database. After a folder command
+# that refused with .data/pgdata missing, a bare "up -d" would let the image set up a new, empty
+# database there.
+up_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test -s /d/pgdata/PG_VERSION || { echo \"Not started: .data/pgdata holds no database\"; exit 1; }' && $DCQ up -d"; }
 
 # fsin NAME USER SCRIPT [ARGS...]: sh in a one-off container named <project>-pgup-NAME, with
 # ./.data at /d and this script's stdin attached. Needed because ./.data/pgdata belongs to
@@ -408,16 +412,16 @@ folder_menu() {
 		v=${HAS[$n]-}
 		if [[ $v != 16 && $v != 18 ]]; then continue; fi
 		printf '\n%s\n' "- .data/$n ($(describe "$n")):"
-		cmd "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "$(dcr up -d)"
+		cmd "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "$(up_cmd)"
 	done
 }
 # pair_menu: the same for the two folders of this run, written before the swap.
 pair_menu() {
 	printf '%s\n' "If .data/pgdata is missing, the swap was cut off half way. Nothing is lost. Either go" \
 		"back to the PostgreSQL $S data (.data/$KEEP, $(describe "$KEEP")):"
-	cmd "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "$(dcr up -d)"
+	cmd "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "$(up_cmd)"
 	printf '%s\n' "or go forward with the PostgreSQL $T data (.data/$NEWDIR, $(describe "$NEWDIR")):"
-	cmd "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "$(dcr up -d)"
+	cmd "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "$(up_cmd)"
 }
 
 # back_cmds: after the swap, the exact commands back to the data this run replaced.
@@ -433,7 +437,7 @@ back_cmds() {
 		cmd "$RUNQ rm -rf /d/$PARK"
 		printf '%s\n' "Then:"
 	fi
-	cmd "$(dcr stop -t 300 app db)" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "$(dcr up -d)"
+	cmd "$(dcr stop -t 300 app db)" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "$(up_cmd)"
 	if [[ $MODE == upgrade ]]; then
 		printf '%s\n' "Lost by going back: everything written on 18 since the upgrade (request logs, usage" \
 			"and spend, audit rows, app logs, passkeys enrolled, config changes on a standalone" \
@@ -492,13 +496,13 @@ way_back() {
 		if [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((VER_READ)) && [[ $VER == "$S" ]]; then
 			printf '%s\n' "Your configuration selects another PostgreSQL version, but the data is $S, so the" \
 				"database cannot start that way. To run on $S:"
-			cmd "$(major_cmd "$S")" "$(dcr up -d)"
+			cmd "$(major_cmd "$S")" "$(up_cmd)"
 		elif [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((!VER_READ)); then
 			printf '%s\n' "Your configuration selects a PostgreSQL version other than $S. If the database" \
 				"does not start, see which version the data is:"
 			cmd "$RUNQ cat /d/pgdata/PG_VERSION"
 			printf '%s\n' "Only if that prints $S, run on $S:"
-			cmd "$(major_cmd "$S")" "$(dcr up -d)"
+			cmd "$(major_cmd "$S")" "$(up_cmd)"
 		fi
 		;;
 	stopped)

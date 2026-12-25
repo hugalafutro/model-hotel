@@ -2032,6 +2032,17 @@ sc_half_swap() {
   pgup half-1 --yes
   expect_rc 1 "run on the half-swapped folders"
   out_has 'pgdata-pg16' "run on the half-swapped folders"
+  # Pasted line by line while the folder command refuses (a server seems to run on the
+  # folder): no later line may start the deployment, which would set up an empty .data/pgdata.
+  rw_sh <<<'touch /d/pgdata-pg16/postmaster.pid'
+  paste_printed < <(printed_block "$OUT" '^- [.]data/pgdata-pg16 [(]') >"$SC_DIR/refused-paste.out" 2>&1
+  sed 's/^/    /' "$SC_DIR/refused-paste.out"
+  rw_sh <<<'rm /d/pgdata-pg16/postmaster.pid'
+  grep -q 'Not started: [.]data/pgdata holds no database' "$SC_DIR/refused-paste.out" || fail "the start line pasted after a refused folder command did not refuse"
+  [ -z "$(docker compose ps -q)" ] || fail "a start line pasted after a refused folder command started the deployment"
+  dir_facts
+  [ "${INO[pgdata]}" = - ] || fail "a start line pasted after a refused folder command set up a new .data/pgdata"
+  [ "${INO[pgdata-pg16]}" = "$PRE_INO16" ] || fail "the refused paste touched .data/pgdata-pg16"
   printed_block "$OUT" '^- [.]data/pgdata-pg16 [(]' | run_printed
   assert_on 16 16 loose
   [ "${INO[pgdata]}" = "$PRE_INO16" ] || fail "the put-back commands did not bring back the original 16 folder"

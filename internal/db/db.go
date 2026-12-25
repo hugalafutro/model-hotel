@@ -194,40 +194,53 @@ func (db *DB) Begin(ctx context.Context) (pgx.Tx, error) {
 // ledger is Model Hotel's when it has a name column and either holds no row and
 // stands alone in its schema (a first migration that failed), or holds the row
 // of the first migration next to the providers table that migration creates. A
+// database with no ledger at all must hold no table either: the runner would
+// build Model Hotel's tables next to another application's. A
 // row with a migration's file name alone proves nothing: 001_init.sql is a name
 // other applications use too. The name resolves through search_path, as the
 // runner's does.
 func (db *DB) checkLedger(ctx context.Context, names []string) error {
-	var hasLedger, hasName bool
+	// alone: no other table in the schema the ledger is in, or would be created in.
+	// built: the providers table is an ordinary table next to the ledger.
+	var hasLedger, hasName, alone, built bool
 	if err := db.pool.QueryRow(ctx, `
-		SELECT to_regclass('schema_migrations') IS NOT NULL,
+		WITH l AS (
+			SELECT c.oid, c.relnamespace FROM pg_class c WHERE c.oid = to_regclass('schema_migrations')
+		), ns AS (
+			SELECT COALESCE((SELECT relnamespace FROM l), to_regnamespace(current_schema())) AS oid
+		)
+		SELECT EXISTS (SELECT 1 FROM l),
 			EXISTS (
-				SELECT 1 FROM pg_attribute
-				WHERE attrelid = to_regclass('schema_migrations') AND attname = 'name' AND NOT attisdropped
+				SELECT 1 FROM pg_attribute, l
+				WHERE attrelid = l.oid AND attname = 'name' AND NOT attisdropped
+			),
+			NOT EXISTS (
+				SELECT 1 FROM pg_class c, ns
+				WHERE c.relnamespace = ns.oid AND c.relkind IN ('r', 'p') AND c.relname <> 'schema_migrations'
+			),
+			EXISTS (
+				SELECT 1 FROM pg_class c, ns
+				WHERE c.relnamespace = ns.oid AND c.relkind = 'r' AND c.relname = 'providers'
 			)
-	`).Scan(&hasLedger, &hasName); err != nil {
+	`).Scan(&hasLedger, &hasName, &alone, &built); err != nil {
 		return fmt.Errorf("failed to look for schema_migrations: %w", err)
 	}
-	if !hasLedger {
-		return nil
-	}
-	ours := false
-	if hasName {
-		if err := db.pool.QueryRow(ctx, `
-			SELECT CASE WHEN EXISTS (SELECT 1 FROM schema_migrations)
-				THEN EXISTS (SELECT 1 FROM schema_migrations WHERE name::text = $1)
-					AND to_regclass('providers') IS NOT NULL
-				ELSE NOT EXISTS (
-					SELECT 1 FROM pg_tables
-					WHERE schemaname = current_schema() AND tablename <> 'schema_migrations'
-				)
-			END
-		`, names[0]).Scan(&ours); err != nil {
-			return fmt.Errorf("failed to read schema_migrations: %w", err)
+	ours := alone // no ledger yet: nothing else may be here
+	if hasLedger {
+		ours = false
+		if hasName {
+			var rows, first bool
+			if err := db.pool.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM schema_migrations),
+					EXISTS (SELECT 1 FROM schema_migrations WHERE name::text = $1)
+			`, names[0]).Scan(&rows, &first); err != nil {
+				return fmt.Errorf("failed to read schema_migrations: %w", err)
+			}
+			ours = (rows && first && built) || (!rows && alone)
 		}
 	}
 	if !ours {
-		return fmt.Errorf("%w: it does not hold this application's first migration next to its tables, so the database belongs to something else (check the database that DATABASE_URL or POSTGRES_DB names)", ErrForeignLedger)
+		return fmt.Errorf("%w: it does not hold this application's first migration next to its tables, or tables of something else stand in a database Model Hotel has not set up, so the database belongs to something else (check the database that DATABASE_URL or POSTGRES_DB names)", ErrForeignLedger)
 	}
 	return nil
 }

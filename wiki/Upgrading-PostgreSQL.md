@@ -1062,7 +1062,8 @@ the line shown in [Route 3](#route-3-dashboard-only) to the `app` service first.
 A second message, `startup: database migration refused` with
 `the schema_migrations table in this database is not Model Hotel's`, means the database is not
 empty, but it belongs to something else: its list of applied schema changes does not hold
-Model Hotel's first one next to Model Hotel's tables. The app changed nothing in it. `DATABASE_URL` or `POSTGRES_DB` names the wrong
+Model Hotel's first one next to Model Hotel's tables, or it has tables but no such list at
+all. The app changed nothing in it. `DATABASE_URL` or `POSTGRES_DB` names the wrong
 database: point it at Model Hotel's own.
 
 ---
