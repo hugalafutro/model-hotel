@@ -191,9 +191,12 @@ func (db *DB) Begin(ctx context.Context) (pgx.Tx, error) {
 // before anything is written. Left alone, the runner adds its checksum column
 // to another application's ledger, and where that ledger happens to have a name
 // column it builds every Model Hotel table next to that application's own. The
-// ledger is Model Hotel's when it has a name column and holds either no row (a
-// first migration that failed) or a row for one of the migrations in this
-// binary. The name resolves through search_path, as the runner's does.
+// ledger is Model Hotel's when it has a name column and either holds no row and
+// stands alone in its schema (a first migration that failed), or holds the row
+// of the first migration next to the providers table that migration creates. A
+// row with a migration's file name alone proves nothing: 001_init.sql is a name
+// other applications use too. The name resolves through search_path, as the
+// runner's does.
 func (db *DB) checkLedger(ctx context.Context, names []string) error {
 	var hasLedger, hasName bool
 	if err := db.pool.QueryRow(ctx, `
@@ -211,14 +214,20 @@ func (db *DB) checkLedger(ctx context.Context, names []string) error {
 	ours := false
 	if hasName {
 		if err := db.pool.QueryRow(ctx, `
-			SELECT NOT EXISTS (SELECT 1 FROM schema_migrations)
-				OR EXISTS (SELECT 1 FROM schema_migrations WHERE name::text = ANY($1))
-		`, names).Scan(&ours); err != nil {
+			SELECT CASE WHEN EXISTS (SELECT 1 FROM schema_migrations)
+				THEN EXISTS (SELECT 1 FROM schema_migrations WHERE name::text = $1)
+					AND to_regclass('providers') IS NOT NULL
+				ELSE NOT EXISTS (
+					SELECT 1 FROM pg_tables
+					WHERE schemaname = current_schema() AND tablename <> 'schema_migrations'
+				)
+			END
+		`, names[0]).Scan(&ours); err != nil {
 			return fmt.Errorf("failed to read schema_migrations: %w", err)
 		}
 	}
 	if !ours {
-		return fmt.Errorf("%w: it holds none of this application's migrations, so the database belongs to something else (check the database that DATABASE_URL or POSTGRES_DB names)", ErrForeignLedger)
+		return fmt.Errorf("%w: it does not hold this application's first migration next to its tables, so the database belongs to something else (check the database that DATABASE_URL or POSTGRES_DB names)", ErrForeignLedger)
 	}
 	return nil
 }

@@ -173,11 +173,11 @@ live_check() {
 	done
 }
 # mv_cmd FOLDER MAJOR: FOLDER becomes .data/pgdata, only if .data/pgdata is missing.
-mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test ! -e pgdata; test ! -L pgdata; test \"\$(cat $1/PG_VERSION)\" = $2; $(live_check "$1")mv $1 pgdata'"; }
+mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test ! -e pgdata; test ! -L pgdata; test \"\$(cat $1/PG_VERSION)\" = $2; $(live_check "$1")mv -T $1 pgdata'"; }
 # back_cmd KEEP MAJOR PARK LIVE: KEEP becomes .data/pgdata again; the current one, which must
 # be PostgreSQL LIVE, is parked as PARK. The check on LIVE refuses commands kept from an
 # earlier round trip: by then .data/pgdata is the other version, and another database.
-back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test \"\$(cat $1/PG_VERSION)\" = $2; test ! -e $3; test ! -L $3; $(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then test ! -L pgdata; test \"\$(cat pgdata/PG_VERSION)\" = $4; mv pgdata $3; fi; test ! -e pgdata; mv $1 pgdata'"; }
+back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test \"\$(cat $1/PG_VERSION)\" = $2; test ! -e $3; test ! -L $3; $(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then test ! -L pgdata; test \"\$(cat pgdata/PG_VERSION)\" = $4; mv -T pgdata $3; fi; test ! -e pgdata; mv -T $1 pgdata'"; }
 LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VERSION\" 2>&1)\"; done'"
 # major_cmd MAJOR: set POSTGRES_MAJOR=MAJOR in .env, only when .data/pgdata holds that major.
 # The commands are pasted line by line, so a folder command that refused does not stop the
@@ -781,16 +781,18 @@ controldata() {
 	[[ $SYSID =~ ^[0-9]+$ ]]
 }
 
+# Every rename is "mv -T": a destination that appeared after its check (another terminal) is
+# then refused, or replaced when it is an empty folder; plain mv would move the cluster into it.
 # The swap: $1 major of .data/pgdata, $2 folder that becomes pgdata, $3 its major, $4 where
 # pgdata goes. Exit 10 or 11: nothing renamed. 12: unclear, read from the folders.
 SWAP_SH='cd /d
 if ! { [ "$(cat pgdata/PG_VERSION)" = "$1" ] && [ "$(cat "$2/PG_VERSION")" = "$3" ] &&
 	[ ! -L pgdata ] && [ ! -L "$2" ] && [ ! -e "$4" ] && [ ! -L "$4" ] &&
 	[ ! -e pgdata/postmaster.pid ] && [ ! -e "$2/postmaster.pid" ]; }; then exit 10; fi
-mv pgdata "$4" || exit 11
+mv -T pgdata "$4" || exit 11
 if [ -e pgdata ] || [ -L pgdata ]; then exit 12; fi
-if ! mv "$2" pgdata; then
-	if [ ! -e pgdata ] && [ ! -L pgdata ] && mv "$4" pgdata; then exit 11; fi
+if ! mv -T "$2" pgdata; then
+	if [ ! -e pgdata ] && [ ! -L pgdata ] && mv -T "$4" pgdata; then exit 11; fi
 	exit 12
 fi
 sync'
@@ -1165,7 +1167,7 @@ rmcmd() { printf '  %s' "$RUNQ rm -rf /d/$1"; }
 # offered where that can be the case. The app refuses to start on such a database, so "the
 # dashboard shows your data" tells the two apart.
 ASIDE=("If the dashboard does not open, or shows none of your data, .data/pgdata is such an empty database. Move it out of the way:"
-	"  $(dcr stop -t 300 app db)" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; $(live_check pgdata)mv pgdata pgdata-empty'"
+	"  $(dcr stop -t 300 app db)" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; $(live_check pgdata)mv -T pgdata pgdata-empty'"
 	"Then run this script again: it prints the commands that put one of the kept folders in place.")
 SEEN="First open the dashboard and make sure it shows your data: then .data/pgdata is your current database."
 if [[ $MODE == upgrade ]]; then

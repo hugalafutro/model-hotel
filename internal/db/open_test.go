@@ -125,6 +125,19 @@ func TestMigrateRefusesForeignLedger(t *testing.T) {
 			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
 			`INSERT INTO schema_migrations (name) VALUES ('001_create_invoices.sql')`,
 		}},
+		{"the first migration's file name, another application's tables", []string{
+			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
+			`CREATE TABLE invoices (id bigint PRIMARY KEY)`,
+			`INSERT INTO schema_migrations (name) VALUES ('001_init.sql')`,
+		}},
+		{"a later migration's file name only", []string{
+			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
+			`INSERT INTO schema_migrations (name) VALUES ('004_virtual_keys.sql')`,
+		}},
+		{"an empty ledger next to another application's tables", []string{
+			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
+			`CREATE TABLE invoices (id bigint PRIMARY KEY)`,
+		}},
 		{"a name column of another type", []string{
 			`CREATE TABLE schema_migrations (name integer PRIMARY KEY)`,
 			`INSERT INTO schema_migrations VALUES (1)`,
