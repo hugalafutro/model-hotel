@@ -189,9 +189,11 @@ major_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test \"\$(cat /d/pgdata/PG_
 
 # fsin NAME USER SCRIPT [ARGS...]: sh in a one-off container named <project>-pgup-NAME, with
 # ./.data at /d and this script's stdin attached. Needed because ./.data/pgdata belongs to
-# uid 70 and ./.data/backups to uid 1000. fs is the same with no input.
+# uid 70 and ./.data/backups to uid 1000. fs is the same with no input. LIMIT is empty until
+# the run ends: on_exit puts a time limit in front of every Docker call it makes.
+LIMIT=()
 fsin() {
-	docker run --rm -i --name "$P-pgup-$1" --network none --user "$2" --entrypoint sh \
+	"${LIMIT[@]}" docker run --rm -i --name "$P-pgup-$1" --network none --user "$2" --entrypoint sh \
 		--mount "$MOUNT_DATA" "$IMG16" -ec "$3" sh "${@:4}"
 }
 fs() { fsin "$@" </dev/null; }
@@ -562,23 +564,27 @@ on_exit() {
 	local rc=$? code=0
 	set +eu
 	trap '' INT TERM HUP
+	if ((rc == 129 || rc == 130 || rc == 143)); then
+		printf '\nInterrupted at %s.\n' "$WHERE" >&2
+	elif ((rc != 0 && !DIED)); then
+		printf '\nSTOPPED at %s: a command failed unexpectedly (status %s, line %s of the script). The messages above say why.\n' "$WHERE" "$rc" "$LAST_LINE" >&2
+	fi
+	# From here on every Docker call has a time limit. Ctrl-C is off in this handler, and a
+	# Docker daemon that hangs (a stalled disk is often what stopped the run) would otherwise
+	# keep the way back, printed last, from ever appearing.
+	LIMIT=(timeout -k 10 90)
 	if [[ -n $TMPENV ]]; then rm -f -- "$TMPENV"; fi
 	if ((CLEAN)); then # only names guard 1 showed free, and never $P-pgup-swap
-		docker rm -f -v "$P-pgup-check" "$P-pgup-appcheck" "$P-pgup-files" "$P-pgup-dump" "$P-pgup-verify" >/dev/null 2>&1
+		"${LIMIT[@]}" docker rm -f -v "$P-pgup-check" "$P-pgup-appcheck" "$P-pgup-files" "$P-pgup-dump" "$P-pgup-verify" >/dev/null 2>&1
 		if ((NEW_CREATED)) && [[ -n $SIDE ]]; then # this run made the side folder, so the side server is its own
-			docker stop -t 60 "$SIDE" >/dev/null 2>&1 # a clean stop keeps the side folder readable
-			docker rm -f -v "$SIDE" >/dev/null 2>&1
+			"${LIMIT[@]}" docker stop -t 60 "$SIDE" >/dev/null 2>&1 # a clean stop keeps the side folder readable
+			"${LIMIT[@]}" docker rm -f -v "$SIDE" >/dev/null 2>&1
 		fi
 		if [[ -n $PARTIAL ]] && ! fs files 1000:1000 'rm -f "/d/backups/$1"' "$PARTIAL" >/dev/null 2>&1; then
 			printf 'Could not delete the unfinished dump .data/backups/%s; delete it by hand.\n' "$PARTIAL" >&2
 		fi
 	fi
 	if ((rc != 0)); then
-		if ((rc == 129 || rc == 130 || rc == 143)); then
-			printf '\nInterrupted at %s.\n' "$WHERE" >&2
-		elif ((!DIED)); then
-			printf '\nSTOPPED at %s: a command failed unexpectedly (status %s, line %s of the script). The messages above say why.\n' "$WHERE" "$rc" "$LAST_LINE" >&2
-		fi
 		case $STAGE in preflight) code=1 ;; stopped) code=2 ;; finished) code=0 ;; *) code=3 ;; esac
 		way_back >&2
 	fi
@@ -1043,11 +1049,33 @@ APP=$(service "$J18" app) || die "The compose project $P has no app service." "R
 # files. A stopped container outside compose runs nothing and is left alone. Checked before
 # anything is known about the configured version, so that a refusal here prints no advice
 # to start the stack: under the name this run reads, that would be the second server.
+# The mounts of every container are read and compared here. A search for this path
+# (docker ps --filter volume=) is not enough: Docker records a bind mount under the path it
+# was written with, so a stack that was started through a symbolic link to this folder
+# holds the same files under another path.
 PHYS=$(pwd -P)
-users=$(docker ps -a --filter "volume=$DATA/pgdata" --filter "volume=$PHYS/.data/pgdata" --format '{{.Names}}|{{.State}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Label "com.docker.compose.oneoff"}}') ||
-	die "Could not list the containers that use $DATA/pgdata (message above)." "Check that Docker works (docker info), then run this script again."
-while IFS='|' read -r cname cstate cproj csvc coneoff; do
-	if [[ -z $cname ]]; then continue; fi
+REAL=$(readlink -f -- "$DATA/pgdata" 2>/dev/null) || REAL=''
+mfmt='{{$c := .}}{{range .Mounts}}{{$c.Name}}|{{$c.State.Status}}|{{index $c.Config.Labels "com.docker.compose.project"}}|{{index $c.Config.Labels "com.docker.compose.service"}}|{{index $c.Config.Labels "com.docker.compose.oneoff"}}|{{.Source}}{{"\n"}}{{end}}'
+users=''
+for _ in 1 2 3; do # a container removed between the two calls fails the second: read again
+	ids=$(docker ps -aq --no-trunc) ||
+		die "Could not list the containers on this host (message above)." "Check that Docker works (docker info), then run this script again."
+	users=''
+	if [[ -z $ids ]]; then break; fi
+	# shellcheck disable=SC2086 # one id per word
+	if users=$(docker inspect --type container -f "$mfmt" $ids 2>&1); then break; fi
+	err=$users users=unread
+done
+if [[ $users == unread ]]; then
+	tail -n 3 <<<"$err" >&2
+	die "Could not read which folders the containers on this host use (message above)." "Check that Docker works (docker info), then run this script again."
+fi
+while IFS='|' read -r cname cstate cproj csvc coneoff csrc; do
+	if [[ -z $csrc ]]; then continue; fi
+	if [[ $csrc != "$DATA/pgdata" && $csrc != "$PHYS/.data/pgdata" ]]; then
+		if [[ -z $REAL || $(readlink -f -- "$csrc" 2>/dev/null) != "$REAL" ]]; then continue; fi
+	fi
+	cname=${cname#/}
 	live=1
 	if [[ $cstate == exited || $cstate == created || $cstate == dead ]]; then live=0; fi
 	if [[ $cproj == "$P" ]]; then

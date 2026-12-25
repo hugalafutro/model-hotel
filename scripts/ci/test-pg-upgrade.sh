@@ -48,10 +48,10 @@ readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:
 
 SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
-REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project sidecar no-dotenv db-image-pinned
+REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked no-terminal)
-FAILURE_CASES=(kill truncate disk client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk stuck-docker client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -804,8 +804,10 @@ shim_reset() {
   mkdir "$FX/shim"
 }
 
-docker_shim() { # the case body on stdin; $real, $P, $DATA and $MARK are set in it
-  shim_reset
+# docker_shim [keep]: the case body on stdin; $real, $P, $DATA and $MARK are set in it.
+# With "keep" the shims already in place stay.
+docker_shim() {
+  [ "${1-}" = keep ] || shim_reset
   {
     echo '#!/usr/bin/env bash'
     printf 'real=%q P=%q DATA=%q MARK=%q\n' "$REAL_DOCKER" "$P" "$FX/.data" "$FX/shim/fired"
@@ -920,6 +922,18 @@ refusal_case() {
     printf 'POSTGRES_MAJOR=18\n' >>"$FX/.env"
     PGUP_ENV=("COMPOSE_PROJECT_NAME=${P}x")
     ere="not part of the compose project this run reads [(]${P}x[)]: it belongs to the compose project ${P}[.]" ;;
+  linked-mount)
+    # A running container of another compose project on the data folder, reached through a
+    # symbolic link to the install folder, as when that stack was started from another path
+    # to the same folder. Docker records the path as it was written, so a search for the
+    # folder's own path does not find the container.
+    ln -s "$FX" "$RUN_DIR/link-$P"
+    docker run -d --name "${P}x-db-1" --label "com.docker.compose.project=${P}x" --network none --entrypoint sleep \
+      --mount "type=bind,src=$RUN_DIR/link-$P/.data/pgdata,dst=/x,readonly" "$IMG16" 600 >/dev/null ||
+      fail "refusal $c: could not start a container on the linked data folder"
+    [ "$(docker inspect -f '{{(index .Mounts 0).Source}}' "${P}x-db-1")" = "$RUN_DIR/link-$P/.data/pgdata" ] ||
+      fail "refusal $c: Docker did not record the linked path, so this case proves nothing"
+    ere="The container ${P}x-db-1 uses the data folder [.]data/pgdata, but it is not part of the compose project this run reads [(]${P}[)]: it belongs to the compose project ${P}x[.]" ;;
   sidecar)
     # A second service of the same compose project on the same files. The script stops only
     # the app and the database, and so do the commands it prints.
@@ -1018,6 +1032,9 @@ refusal_case() {
     if [ -n "$left" ] || docker network inspect "${P}x_default" >/dev/null 2>&1; then
       fail "refusal $c: the refused run made containers or a network for the project ${P}x"
     fi ;;
+  linked-mount)
+    docker rm -f -v "${P}x-db-1" >/dev/null || fail "refusal $c: could not remove the container on the linked data folder"
+    rm "$RUN_DIR/link-$P" ;;
   sidecar)
     docker compose rm -sf sidecar >/dev/null 2>&1 || fail "refusal $c: could not remove the second service"
     write_override ;;
@@ -1520,6 +1537,24 @@ EOF
     ere='STOPPED at Step 9: Not enough free space'
     df_shim
     pgup fail-disk --yes ;;
+  stuck-docker)
+    # The Docker call that clears the helper containers at the end of a stopped run hangs, as
+    # with a Docker daemon on a stalled disk. Ctrl-C is off at that point, so the script has
+    # to end the call itself: the run must still finish and print the way back.
+    ere='STOPPED at Step 9: Not enough free space'
+    df_shim
+    docker_shim keep <<'EOF'
+case " $* " in
+*" rm -f -v $P-pgup-check "*)
+  : >"$MARK.stuck"
+  sleep 300
+  : >"$MARK.outlived"
+  exit 0 ;;
+esac
+EOF
+    pgup fail-stuck-docker --yes
+    [ -e "$FX/shim/fired.stuck" ] || fail "failure $c: the hanging Docker call never ran, so this case proves nothing"
+    [ ! -e "$FX/shim/fired.outlived" ] || fail "failure $c: the script waited five minutes for a Docker call that hung" ;;
   client)
     # Another session on the server once the app is stopped: a change it made during
     # the upgrade would be in neither the dump nor the fingerprint. It sits on the default

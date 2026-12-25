@@ -142,12 +142,13 @@ and run `docker compose up -d`.
 Otherwise, delete the line and start again:
 
 ```bash
-sed -i '/^POSTGRES_MAJOR=/d' .env
+sed -i -E '/^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:]/d' .env
 docker compose up -d
 ```
 
-The `sed` line deletes the `POSTGRES_MAJOR` line from `.env`; deleting it in an editor does the
-same. `docker compose ps` then shows both services running.
+The `sed` line deletes the `POSTGRES_MAJOR` line from `.env`, in each form Docker Compose reads
+(`POSTGRES_MAJOR=18`, `export POSTGRES_MAJOR=18`, `POSTGRES_MAJOR: 18`); deleting it in an editor
+does the same. `docker compose ps` then shows both services running.
 
 If you copied the whole template, and not only that line, your own values are gone as well.
 Put back `MASTER_KEY`, `POSTGRES_PASSWORD` and every other value from your old `.env` (or its
@@ -257,8 +258,10 @@ Every refusal below changes nothing. The app keeps running.
 - `The container <name> uses the data folder .data/pgdata, but it is not part of the compose
   project this run reads`: the stack was started under another project name than the one the
   script sees, for example with `docker compose -p <name>`, or with `COMPOSE_PROJECT_NAME`
-  set in a shell while this one lacks it (`sudo` drops such variables). Going on would start
-  a second database server on the same files. Run the script with the same
+  set in a shell while this one lacks it (`sudo` drops such variables). It can also be a
+  stack started from another path to the same folder, such as a symbolic link, with a compose
+  file that has no `name:` line: its project is then named after that path. Going on would
+  start a second database server on the same files. Run the script with the same
   `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` the stack was started with, or put them in
   `.env`. If the container is a leftover that nothing uses, remove it with the printed
   `docker rm` command.
@@ -510,6 +513,9 @@ STOPPED at Step 9: Another program is connected to the database server (psql fro
 Your PostgreSQL 16 data in .data/pgdata was not changed. To bring the deployment back:
     cd <your folder> && docker compose up -d
 ```
+
+The script may take a few minutes to print these last lines when Docker itself hangs: it ends
+each of its closing Docker calls after 90 seconds, and Ctrl-C is off while it tidies up.
 
 Run the commands it printed to start the app again on PostgreSQL 16, fix what it named, and
 run the script again later. Each printed command goes to your install folder by itself
@@ -1302,7 +1308,7 @@ docker run --rm -v "$PWD/.data:/d" alpine sh -c 'mv -T /d/pgdata /d/pgdata-pg18-
 Only when `ls .data` shows `pgdata` and no `pgdata-pg16`, switch back to 16 and start:
 
 ```bash
-sed -i '/^POSTGRES_MAJOR=/d' .env
+sed -i -E '/^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:]/d' .env
 docker compose up -d
 ```
 
@@ -1366,7 +1372,7 @@ docker run --rm -v "$PWD/.data:/d" alpine mv -T /d/pgdata /d/pgdata-pg18-rolledb
 Only when there is no `pgdata` left, switch back to 16 and start an empty server:
 
 ```bash
-sed -i '/^POSTGRES_MAJOR=/d' .env
+sed -i -E '/^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:]/d' .env
 docker compose up -d db
 docker compose logs db | grep 'PostgreSQL init process complete'
 ```
