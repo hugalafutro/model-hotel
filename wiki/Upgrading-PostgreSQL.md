@@ -277,6 +277,16 @@ Every refusal below changes nothing. The app keeps running.
   compose file of Model Hotel does not do that; you added it. The script only handles a
   database that is whole inside `.data/pgdata`. Use [Route 2](#route-2-by-hand) and read its
   note on this first.
+- `.data/pgdata/pg_tblspc is not empty`: someone created a tablespace on this server, so some
+  tables are kept outside the data folder. Use [Route 2](#route-2-by-hand) and read its note
+  on data outside the data folder first.
+- `The db service sets user: ...`: an override runs the `db` container as another user than
+  the PostgreSQL image's own. The script builds the new database as the image's user, and the
+  `db` container could then not open it. Use [Route 2](#route-2-by-hand).
+- `The db service mounts something inside the data folder (...)`: an override mounts a folder,
+  a volume or a tmpfs at a path below `/var/lib/postgresql/data`. The script builds the new
+  database without that mount. Use [Route 2](#route-2-by-hand); for a mount at `pg_wal`, read
+  its note on data outside the data folder first.
 - `The database in .data/pgdata is already PostgreSQL 18. There is nothing to upgrade.`: you
   are done. It prints the commands that make sure the install runs on 18.
 - `There is no PostgreSQL database in <your folder>/.data/pgdata`: you are in the wrong folder,
@@ -350,9 +360,10 @@ All checks passed. This is what happens next:
       Run the database on PostgreSQL 16.
    9. Check the database owner, other databases, other programs connected to it
       and the free disk space.
-  10. Dump the database to .data/backups/backup_<date>_<time>_pre-pg18.dump.
+  10. Dump the database to .data/backups/backup_<date>_<time>_pre-pg18.dump, record a
+      fingerprint of every table, stop the database.
   11. Read the whole dump back, record its SHA-256 checksum, keep a second copy in
-      .data/pg-upgrade, record a fingerprint of every table, stop the database.
+      .data/pg-upgrade.
   12. Create a new PostgreSQL 18 database in .data/pgdata-18.new.
   13. Check both copies of the dump against the checksum, restore one into it.
   14. Compare the fingerprints. Any difference stops here, with your 16 data untouched.
@@ -373,14 +384,14 @@ a scheduled job or another script) the script cannot ask, so it refuses unless y
 `--yes`: `This is not a terminal, so the script cannot ask before it stops the app.`
 
 While it runs, it prints one line per step with the time, such as
-`==> [14:02:11] Step 10: dumping the idle 16 database`.
+`==> [14:02:11] Step 11: reading the whole dump back; checksum; second copy`.
 
 ### How long the app is down
 
 The app is down from step 8 until the end of step 17. How long that takes depends on the size
 of your database. Most of the time goes into four steps: the dump (step 10), reading it back
 and making the second copy (step 11), the restore into PostgreSQL 18 (step 13), and the three
-fingerprints (steps 11, 14 and 17), which read every row. A small database takes seconds.
+fingerprints (steps 10, 14 and 17), which read every row. A small database takes seconds.
 The timestamps on each step line show you how far it is.
 
 ### The backup it makes
@@ -422,9 +433,9 @@ Its SHA-256 checksum: <your folder>/.data/pg-upgrade/backup_<date>_<time>_pre-pg
 Kept until you delete them by hand: <your folder>/.data/pgdata-pg16 (the 16 data) and both copies of the dump.
 Do not run an app image of version 0.9.134 or older on this database from now on: it cannot
 back up PostgreSQL 18, and its backups would fail with only a log line.
-Settings changed inside PostgreSQL itself (ALTER SYSTEM, or edits of postgresql.conf or
-pg_hba.conf in the data folder) are not carried over: the 18 database starts with its
-defaults. The old files are in <your folder>/.data/pgdata-pg16.
+Settings changed inside PostgreSQL itself (ALTER SYSTEM, ALTER DATABASE ... SET, ALTER ROLE
+... SET, or edits of postgresql.conf or pg_hba.conf in the data folder) are not carried
+over: the 18 database starts with its defaults. The old files are in <your folder>/.data/pgdata-pg16.
 
 To go back to PostgreSQL 16, run this from <your folder>:
     scripts/pg-upgrade.sh --rollback
@@ -525,26 +536,31 @@ Common stops before the swap:
   needs twice the database size plus the size of the backup (`Not enough free space left for a
   second copy of the dump and the new database.`). Free up space on the disk that holds
   `.data`, bring the app back with the printed commands, then run the script again.
-- **Step 11, the database kept changing.** Just before it stops PostgreSQL 16, the script
-  records the fingerprint, and then checks on the stopped data that nothing was written after
-  it. When something was, it says `The 16 database changed after its fingerprint was read`,
-  starts the database once more and reads the fingerprint again. That is normal now and then:
+- **Step 10, the database kept changing.** The script notes the state of the database just
+  before the dump, and checks on the stopped data that nothing was written since. When
+  something was, it says `The 16 database changed while it was dumped`, throws that dump
+  away, starts the database once more and dumps it again. That is normal now and then:
   PostgreSQL's own background maintenance (autovacuum) writes too. After three such rounds it
   stops with `The 16 database kept changing while it should be idle`. Your 16 data is
   untouched. Bring the app back with the printed commands, make sure nothing but the app uses
-  the database, wait a few minutes, then run the script again.
+  the database server (also not another database on it), wait a few minutes, then run the
+  script again.
 - **Step 11 or 13, a copy of the dump went bad.** `The copy of the dump in ... does not match
   the checksum taken minutes ago (damaged or changed). The upgrade goes on only with both
   copies intact.` A file that changes by itself within minutes points at a failing disk, or
   at another program that writes into `.data`. Your 16 data is untouched. Bring the app back
   with the printed commands and find the cause before you try again.
-- **Step 9, other databases.** `The server also holds other databases (...)`: the script moves
-  only the Model Hotel database. Move the others elsewhere first, or use Route 2.
+- **Step 9, other databases.** `The server also holds other databases (...)`, or `The default
+  database "postgres" on this server holds tables or other objects of yours`: the script moves
+  only the Model Hotel database, so anything else on the server would be left behind. Move it
+  elsewhere first, or use Route 2 and back up the other database yourself as well.
+- **Step 9, other roles.** `The server has other roles (...)`: someone created database roles
+  on this server besides the one Model Hotel uses. The script does not carry roles over. Use
+  Route 2 and read its note on extra roles first.
 - **Step 14, the fingerprints differ.** `The new 18 database differs from the 16 one`. Nothing
   was swapped. `.data/pgdata-18.new` is kept for inspection. Bring the app back with the
   printed commands. The lines above the stop, and the log file, show which tables differ.
-  The usual cause is a program that wrote to the database after the dump was made: the dump
-  then lacks that change. Find and stop that program before you try again.
+  Find out why before you try again.
 - **Step 15, the folders were not swapped.** `Did not swap the data folders: one was not in
   the expected state ... Both folders are as they were.` The usual cause is a PostgreSQL that
   crashed earlier and was never stopped cleanly. Start it once and stop it cleanly
@@ -589,13 +605,19 @@ see each step. Every step ends with a check. If a check does not show what it sh
 there. Until step 6 your PostgreSQL 16 data is untouched and `docker compose up -d` brings the
 app back. From step 6 on, see [Going back to PostgreSQL 16](#going-back-to-postgresql-16).
 
-**A write-ahead log outside the data folder.** Skip this note unless you changed the `db`
-service to keep the write-ahead log in a folder of its own (`POSTGRES_INITDB_WALDIR`, or
-`--waldir` in `POSTGRES_INITDB_ARGS`, with a mount for it). That folder belongs to the
-PostgreSQL 16 data: 16 cannot start without it, and 18 cannot use it. Before step 7, point
-the mount at a new, empty folder for PostgreSQL 18, and leave the old folder exactly as it
-is. If you go back to 16 by swapping the old data folder back, point the mount back at the
-old folder first.
+**Data outside the data folder.** Skip this note unless you changed the `db` service to keep
+the write-ahead log in a folder of its own (`POSTGRES_INITDB_WALDIR`, or `--waldir` in
+`POSTGRES_INITDB_ARGS`, with a mount for it), or created a tablespace. That folder belongs
+to the PostgreSQL 16 data: 16 cannot start without it, and 18 cannot use it. Before step 7,
+point the mount at a new, empty folder for PostgreSQL 18, and leave the old folder exactly
+as it is. For a tablespace, create it again on PostgreSQL 18, at a new, empty location,
+before the restore in step 8. If you go back to 16 by swapping the old data folder back,
+point the mount back at the old folder first.
+
+**Extra roles.** Skip this note unless you created database roles of your own (for a
+reporting tool, for example). The backup of step 2 holds the Model Hotel database, not the
+roles of the server. Create each of your roles again on PostgreSQL 18 before the restore in
+step 8, or the restore stops at the first right it has to grant to a role that is not there.
 
 **1. Stop the app.** The database keeps running.
 

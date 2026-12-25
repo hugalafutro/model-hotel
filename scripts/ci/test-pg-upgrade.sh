@@ -49,9 +49,9 @@ readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:
 SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project no-dotenv db-image-pinned
-  wal-env wal-args wal-link
+  wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked no-terminal)
-FAILURE_CASES=(kill truncate disk client mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk client default-db extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -891,6 +891,22 @@ refusal_case() {
       write_override "$IMAGE" '' $'  db:\n    environment:\n      POSTGRES_INITDB_ARGS: --data-checksums -X /var/lib/postgresql/wal'
     fi
     ere='asks for a write-ahead log outside the data folder' ;;
+  nested-mount)
+    # A mount inside the data folder, with no initdb option and no symbolic link: the
+    # one-off server builds the new database without it, and the db container would lay
+    # the old folder over the new pg_wal after the swap.
+    write_override "$IMAGE" '' $'  db:\n    volumes:\n      - ./.data/pgup-wal:/var/lib/postgresql/data/pg_wal'
+    ere='mounts something inside the data folder [(]"/var/lib/postgresql/data/pg_wal"[)]' ;;
+  tablespace)
+    # A tablespace keeps tables outside the data folder: pg_tblspc holds a link to it.
+    docker compose exec -T -u postgres db mkdir /var/lib/postgresql/pgup-ts || fail "refusal $c: could not make a folder for the tablespace"
+    psql_db <<<"CREATE TABLESPACE pgup_ts LOCATION '/var/lib/postgresql/pgup-ts';" || fail "refusal $c: could not create the tablespace"
+    ere='pg_tblspc is not empty' ;;
+  db-user)
+    # The db container runs as another user than the one-off server that builds the new
+    # database: it could not open that folder after the swap.
+    write_override "$IMAGE" '' $'  db:\n    user: "70:70"'
+    ere='The db service sets user: "70:70"' ;;
   wal-link)
     # The 16 database itself keeps its write-ahead log behind a symbolic link.
     docker compose stop -t 60 app db >/dev/null 2>&1 || fail "refusal $c: could not stop the stack"
@@ -951,7 +967,9 @@ refusal_case() {
     if [ -n "$left" ] || docker network inspect "${P}x_default" >/dev/null 2>&1; then
       fail "refusal $c: the refused run made containers or a network for the project ${P}x"
     fi ;;
-  db-image-pinned | database-url | old-app-image | env-file | wal-env | wal-args) write_override ;;
+  db-image-pinned | database-url | old-app-image | env-file | wal-env | wal-args | nested-mount | db-user) write_override ;;
+  tablespace)
+    psql_db <<<'DROP TABLESPACE pgup_ts;' || fail "refusal $c: could not drop the tablespace" ;;
   wal-link)
     rw_sh <<<'cd /d/pgdata && rm pg_wal && mv pg_wal_inside pg_wal'
     docker compose up -d >/dev/null 2>&1 || fail "refusal $c: could not start the stack again"
@@ -1053,8 +1071,28 @@ sc_upgrade() {
   # Lives in the 16 data folder, not in a dump: the upgrade must say it is not carried over.
   psql_db <<<"ALTER SYSTEM SET work_mem = '8MB';"
   pre_upgrade
+  # A program changes the database once, at the moment the script stops it, when no session
+  # check can see it any more: a row, an index (the schema only) and a large object. None
+  # of them is in the dump just made, and the last two are in no fingerprint. The script
+  # must notice the change on the stopped data and dump again, so that all three arrive.
+  docker_shim <<'EOF'
+case " $* " in
+*" compose stop -t 300 db "*)
+  if [ ! -e "$MARK" ]; then
+    "$real" compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null \
+      <<<"INSERT INTO providers (name, base_url, enabled) VALUES ('pgup-late', 'http://127.0.0.1:9/v1', false); CREATE INDEX pgup_late_idx ON settings (value); SELECT lo_from_bytea(424242, 'late');" || exit 98
+    : >"$MARK"
+  fi ;;
+esac
+EOF
   pgup upgrade --yes
+  [ -e "$FX/shim/fired" ] || fail "the late change never happened, so this run proves nothing about it"
+  rm -rf "$FX/shim"
+  PGUP_ENV=()
+  out_has 'changed while it was dumped' "upgrade (a change at the moment of the stop is noticed)"
   assert_upgraded
+  [ "$(psql_db <<<"SELECT (SELECT count(*) FROM providers WHERE name = 'pgup-late'), (SELECT count(*) FROM pg_indexes WHERE indexname = 'pgup_late_idx'), (SELECT count(*) FROM pg_largeobject_metadata WHERE oid = 424242);")" = '1|1|1' ] ||
+    fail "the row, the index or the large object made at the moment of the stop did not arrive on PostgreSQL 18"
   out_has 'Set with ALTER SYSTEM on the 16 server.*work_mem' "upgrade (names the server settings it did not carry over)"
   # The printed way back, pasted without its stop line (as when the stop failed, or reached
   # another compose project): the folder command must refuse under the running server, and
@@ -1442,6 +1480,23 @@ EOF
     pgup fail-client --yes
     psql_db <<<"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(900)%' AND pid <> pg_backend_pid();" >/dev/null
     wait "$spid" || true ;;
+  default-db)
+    # A table of the operator's in the default "postgres" database. The dump carries the
+    # Model Hotel database only: the table would be left behind without a word.
+    ere='STOPPED at Step 9: The default database "postgres" on this server holds tables or other objects of yours'
+    docker compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' \
+      <<<"CREATE TABLE pgup_operator_notes (note text); INSERT INTO pgup_operator_notes VALUES ('kept');" ||
+      fail "failure $c: could not create a table in the postgres database"
+    live_ident >"$FX/work/f-$c.0"
+    : >"$FX/work/fired"
+    pgup fail-default-db --yes ;;
+  extra-role)
+    # A role the operator made. The dump carries no roles: it would be gone on 18.
+    ere='STOPPED at Step 9: The server has other roles [(]pgup_reader[)]'
+    psql_db <<<'CREATE ROLE pgup_reader LOGIN;' || fail "failure $c: could not create a role"
+    live_ident >"$FX/work/f-$c.0"
+    : >"$FX/work/fired"
+    pgup fail-extra-role --yes ;;
   mismatch)
     ere='STOPPED at Step 14: The new 18 database differs from the 16 one'
     docker_shim <<'EOF'
@@ -1470,23 +1525,20 @@ esac
 EOF
     pgup fail-changed --yes ;;
   late-write)
-    # A program writes after the fingerprint of 16 was read, at the moment of the stop,
-    # when no session check can see it any more. The script must notice it on the stopped
-    # data, read the database again, and then find that the dump lacks the row.
-    ere='STOPPED at Step 14: The new 18 database differs from the 16 one'
+    # A program writes at the moment of every stop, when no session check can see it any
+    # more. The script must notice it each time on the stopped data, throw the dump away
+    # and dump again, and give up after three tries with nothing but the 16 data in place.
+    ere='STOPPED at Step 10: The 16 database kept changing while it should be idle'
     docker_shim <<'EOF'
 case " $* " in
 *" compose stop -t 300 db "*)
-  if [ ! -e "$MARK" ]; then
-    "$real" compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-      <<<"INSERT INTO settings (key, value) VALUES ('pgup_late_write', 'x') ON CONFLICT (key) DO UPDATE SET value = settings.value || 'x';" || exit 98
-    : >"$MARK"
-  fi ;;
+  "$real" compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    <<<"INSERT INTO settings (key, value) VALUES ('pgup_late_write', 'x') ON CONFLICT (key) DO UPDATE SET value = settings.value || 'x';" || exit 98
+  : >"$MARK" ;;
 esac
 EOF
     pgup fail-late-write --yes
-    out_has 'changed after its fingerprint was read' "failure late-write (noticed on the stopped data)"
-    out_has 'tbl[|]public[.]settings[|]' "failure late-write (the difference is the settings table)" ;;
+    [ "$(grep -c 'changed while it was dumped' "$OUT")" = 2 ] || fail "failure late-write: want two more tries after the first (output in $OUT)" ;;
   damaged)
     # Both copies of the checked dump change after the check, just before the
     # restore into 18: the checksum test right before the restore must stop it.
@@ -1560,8 +1612,9 @@ EOF
   # A run that got past the dump keeps it, twice, as checked.
   line=$(grep -m 1 -oE 'A checked dump of the 16 database: [.]data/backups/[^ ]+' "$OUT" || true)
   case $c in
-  kill | mismatch | changed | late-write | swap | sigterm) [ -n "$line" ] || fail "failure $c: the output does not name the checked dump" ;;
+  kill | mismatch | changed | swap | sigterm) [ -n "$line" ] || fail "failure $c: the output does not name the checked dump" ;;
   damaged | one-copy) [ -z "$line" ] || fail "failure $c: a dump that failed its check is called checked" ;;
+  late-write) [ -z "$line" ] || fail "failure $c: a dump that was thrown away is called checked" ;;
   esac
   if [ -n "$line" ]; then
     ro_sh "${line##*/}" <<'SH' || fail "failure $c: the checked dump or its second copy is gone or changed"
@@ -1574,6 +1627,10 @@ SH
   printed_block "$OUT" 'bring the deployment back' | run_printed
   assert_on 16 none
   [ "$c" != swap ] || rw_sh <<<'rmdir /d/pgdata-pg16'
+  [ "$c" != extra-role ] || psql_db <<<'DROP ROLE pgup_reader;' || fail "failure $c: could not drop the role"
+  [ "$c" != default-db ] ||
+    docker compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<<'DROP TABLE pgup_operator_notes;' ||
+    fail "failure $c: could not drop the table in the postgres database"
   dir_facts
   if grep -q 'delete the unfinished folder [.]data/pgdata-18[.]new' "$OUT"; then
     [ "${INO[pgdata-18.new]}" != - ] || fail "failure $c: the output says .data/pgdata-18.new was kept, but it is gone"

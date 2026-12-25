@@ -308,6 +308,24 @@ mount_of() {
 	printf '%s\n' "$found"
 }
 
+# nested_mounts SERVICEBLOCK: the targets (raw JSON) of the mounts inside $MNT: volumes of
+# any type, and tmpfs entries.
+nested_mounts() {
+	local line d
+	while IFS= read -r line; do
+		if [[ $line == '          "target": "'"$MNT"/* ]]; then
+			d=${line#*: }
+			printf '%s\n' "${d%,}"
+		fi
+	done < <(section "$1" '      "volumes": [' '      ')
+	while IFS= read -r line; do
+		if [[ $line == '        "'"$MNT"/* ]]; then
+			d=${line#        }
+			printf '%s\n' "${d%,}"
+		fi
+	done < <(section "$1" '      "tmpfs": [' '      ')
+}
+
 # new_env MAJOR: write .env with POSTGRES_MAJOR=MAJOR (line replaced, or added) to a temp
 # file beside it, and succeed only if compose then reads exactly the configuration it reads
 # with POSTGRES_MAJOR=MAJOR forced, so nothing but that line changed.
@@ -336,23 +354,26 @@ new_env() {
 
 # read_facts: what is in .data, through one container: VER (PG_VERSION of pgdata, "link",
 # or empty), OTHERDEV, WALLINK (pgdata/pg_wal is a symbolic link: the write-ahead log is
-# kept elsewhere) and HAS[folder]=PG_VERSION (or "link"/"none") of the side folders.
+# kept elsewhere), TBLSPC (pgdata/pg_tblspc holds a link: a tablespace keeps tables
+# elsewhere) and HAS[folder]=PG_VERSION (or "link"/"none") of the side folders.
 read_facts() {
 	local facts l n v
 	facts=$(fs check 0:0 'cd /d
 		if [ -L pgdata ]; then echo ver=link; elif [ -f pgdata/PG_VERSION ]; then echo "ver=$(cat pgdata/PG_VERSION)"; fi
 		if [ -d pgdata ] && [ "$(stat -c %d .)" != "$(stat -c %d pgdata)" ]; then echo otherdev; fi
 		if [ -L pgdata/pg_wal ]; then echo wallink; fi
+		if [ -n "$(ls -A pgdata/pg_tblspc 2>/dev/null)" ]; then echo tblspc; fi
 		for n in pgdata-pg16 pgdata-18.new pgdata-16.new pgdata-pg18-rolledback pgdata-pg16-from-dump; do
 			if [ -L "$n" ]; then echo "has $n link"
 			elif [ -e "$n" ]; then echo "has $n $(cat "$n/PG_VERSION" 2>/dev/null || echo none)"; fi
 		done') || return 1
-	VER='' OTHERDEV=0 WALLINK=0 HAS=()
+	VER='' OTHERDEV=0 WALLINK=0 TBLSPC=0 HAS=()
 	while IFS= read -r l; do
 		case $l in
 		ver=*) VER=${l#ver=} ;;
 		otherdev) OTHERDEV=1 ;;
 		wallink) WALLINK=1 ;;
+		tblspc) TBLSPC=1 ;;
 		has\ *)
 			read -r _ n v <<<"$l"
 			HAS[$n]=$v
@@ -424,9 +445,9 @@ Its SHA-256 checksum: $DATA/pg-upgrade/$DUMP.sha256
 Kept until you delete them by hand: $DATA/pgdata-pg16 (the 16 data) and both copies of the dump.
 Do not run an app image of version 0.9.134 or older on this database from now on: it cannot
 back up PostgreSQL 18, and its backups would fail with only a log line.
-Settings changed inside PostgreSQL itself (ALTER SYSTEM, or edits of postgresql.conf or
-pg_hba.conf in the data folder) are not carried over: the 18 database starts with its
-defaults. The old files are in $DATA/pgdata-pg16.$altered
+Settings changed inside PostgreSQL itself (ALTER SYSTEM, ALTER DATABASE ... SET, ALTER ROLE
+... SET, or edits of postgresql.conf or pg_hba.conf in the data folder) are not carried
+over: the 18 database starts with its defaults. The old files are in $DATA/pgdata-pg16.$altered
 
 To go back to PostgreSQL 16, run this from $ROOT:
     scripts/pg-upgrade.sh --rollback
@@ -880,15 +901,17 @@ no_other_clients() {
 	die "Another program is connected to the database ($who). A change it makes during the upgrade could be lost." \
 		"Stop that program (anything other than the Model Hotel app that uses this database), then run this script again."
 }
-# seal_and_stop: reads BEFORE, the fingerprint of the 16 database, and stops the server, with
-# proof that no row changed in between. The session checks alone cannot give that: a program
-# can connect and write right after them. Every change to a table takes a transaction ID, so
-# the next free one is read before the fingerprint (once no open transaction holds one) and
-# again from the stopped data folder: equal means nothing wrote after the fingerprint was
-# read, whoever connected. Autovacuum takes transaction IDs too; then the server is started
-# once more and read again. (A sequence moved by a bare nextval() can take none: for that
-# alone the session checks are all there is.)
-seal_and_stop() {
+# dump_and_stop: dumps the 16 database, reads BEFORE (its fingerprint) and stops the server,
+# with proof that nothing changed from just before the dump until the stop. The session
+# checks alone cannot give that: a program can connect and write right after them. Every
+# change to a table, to the schema or to a large object takes a transaction ID, so the next
+# free one is read before the dump (once no open transaction holds one) and again from the
+# stopped data folder: equal means the dump, the fingerprint and the kept 16 folder all hold
+# the same database, whoever connected. Autovacuum takes transaction IDs too; then the dump
+# is thrown away, the server is started once more and all of it is done again. (A sequence
+# moved by a bare nextval() can take none: between the dump and the fingerprint step 14
+# still sees it, after the fingerprint the session checks are all there is.)
+dump_and_stop() {
 	local try i q xmin xmax busy
 	for ((try = 1; ; try++)); do
 		no_other_clients
@@ -900,6 +923,12 @@ seal_and_stop() {
 			if [[ $xmin == "$xmax" && $busy == 0 ]] || ((i >= 60)); then break; fi
 			sleep 1
 		done
+		DUMP_TIME=$(date -u +%s)
+		DUMP=backup_$(date -u -d "@$DUMP_TIME" +%Y%m%d_%H%M%S)_pre-pg18.dump
+		PARTIAL=$DUMP.partial
+		dc exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-password' </dev/null |
+			fsin dump 1000:1000 'umask 077; f=/d/backups/$1; test ! -e "$f"; : >"$f"; chmod 600 "$f"; cat >"$f"' "$PARTIAL" ||
+			die "The dump failed (message above)." "If the disk is full, free up space, then run this script again."
 		BEFORE=$(psql_in db <<<"$FP_SQL") || die "Could not read the fingerprint of the 16 database (message above)."
 		no_other_clients
 		dc stop -t 300 db
@@ -907,9 +936,11 @@ seal_and_stop() {
 		controldata pgdata || die "Could not read the state of the stopped 16 database with pg_controldata (message above)."
 		[[ $CSTATE == 'shut down' ]] || die "PostgreSQL 16 did not shut down cleanly (state: $CSTATE)." "See why: $DCQ logs db"
 		if [[ $xmin == "$xmax" && $NEXTXID == "$xmax" ]]; then return 0; fi
-		((try < 3)) || die "The 16 database kept changing while it should be idle: three times something wrote to it after its fingerprint was read (autovacuum, or a program the session checks did not see)." \
-			"Wait a few minutes, make sure nothing but the Model Hotel app uses this database, then run this script again."
-		say "The 16 database changed after its fingerprint was read (autovacuum, most likely). Starting it once more to read it again."
+		fs files 1000:1000 'rm -f "/d/backups/$1"' "$PARTIAL" || die "Could not delete the outdated dump .data/backups/$PARTIAL."
+		PARTIAL=''
+		((try < 3)) || die "The 16 database kept changing while it should be idle: three times something wrote to it while it was dumped (autovacuum, or a program the session checks did not see)." \
+			"Wait a few minutes, make sure nothing but the Model Hotel app uses this database server, then run this script again."
+		say "The 16 database changed while it was dumped (autovacuum, most likely). Starting it once more to dump it again."
 		dc up -d db
 		wait_ready db || die "PostgreSQL 16 did not become ready within 5 minutes." "See why: $DCQ logs db"
 		cid=$(dc ps -q db)
@@ -1042,11 +1073,14 @@ elif [[ -z $VER ]]; then
 elif [[ $VER != "$S" ]]; then
 	die "The database in .data/pgdata is PostgreSQL $VER. This script only moves between 16 and 18." "Follow the wiki page Upgrading PostgreSQL."
 fi
-# A database whose write-ahead log lives outside its data folder is more than the one folder
-# this script renames, checks and keeps.
-WAL_FIX='Follow the manual steps on the wiki page Upgrading PostgreSQL, and read its note on a write-ahead log outside the data folder first.'
+# A database whose write-ahead log or tables live outside its data folder is more than the
+# one folder this script renames, checks and keeps.
+OUTSIDE_FIX='Follow the manual steps on the wiki page Upgrading PostgreSQL, and read its note on data outside the data folder first.'
 if ((WALLINK)); then
-	die ".data/pgdata/pg_wal is a symbolic link: this database keeps its write-ahead log outside the data folder. This script only handles a database that is whole inside .data/pgdata." "$WAL_FIX"
+	die ".data/pgdata/pg_wal is a symbolic link: this database keeps its write-ahead log outside the data folder. This script only handles a database that is whole inside .data/pgdata." "$OUTSIDE_FIX"
+fi
+if ((TBLSPC)); then
+	die ".data/pgdata/pg_tblspc is not empty: this database keeps tables in a tablespace, outside the data folder. This script only handles a database that is whole inside .data/pgdata." "$OUTSIDE_FIX"
 fi
 
 at "Guard 4" "nothing in the way from an earlier run"
@@ -1153,8 +1187,21 @@ for j in "$DB16" "$DB18"; do
 	e=$(envblock "$j")
 	w=$(envval "$e" POSTGRES_INITDB_WALDIR)
 	if [[ (-n $w && $w != '""' && $w != null) || $(envval "$e" POSTGRES_INITDB_ARGS) =~ (^|[^A-Za-z0-9])(-[A-Za-z]*X|--wald) ]]; then
-		die "The db service asks for a write-ahead log outside the data folder (POSTGRES_INITDB_WALDIR, or --waldir or -X in POSTGRES_INITDB_ARGS). This script only handles a database that is whole inside .data/pgdata." "$WAL_FIX"
+		die "The db service asks for a write-ahead log outside the data folder (POSTGRES_INITDB_WALDIR, or --waldir or -X in POSTGRES_INITDB_ARGS). This script only handles a database that is whole inside .data/pgdata." "$OUTSIDE_FIX"
 	fi
+done
+# The same holds for any mount inside the data folder (a volume or tmpfs at pg_wal, a
+# configuration file): the one-off server does not have it, so the database it builds is
+# not the one the db container sees once that mount is laid over the folder again.
+for j in "$DB16" "$DB18"; do
+	nm=$(nested_mounts "$j")
+	[[ -z $nm ]] || die "The db service mounts something inside the data folder (${nm//$'\n'/, }). This script builds the new database without that mount, and it only handles a database that is whole inside .data/pgdata." "$OUTSIDE_FIX"
+done
+# The one-off server also runs as the image's own user. A db service told to run as another
+# user could not open the data folder that server made.
+for j in "$DB16" "$DB18"; do
+	u=$(value_of "$j" '      "user": ' || true)
+	[[ -z $u || $u == '""' ]] || die "The db service sets user: $u. This script builds the new database as the user of the PostgreSQL image, so a db container that runs as another user could not open it." "Follow the manual steps on the wiki page Upgrading PostgreSQL."
 done
 for j in "$DB16" "$DB18"; do # m keeps the 18 mount for guard 7
 	m=$(mount_of "$j") || die "The db service mounts nothing at $MNT." "$fix"
@@ -1218,9 +1265,10 @@ All checks passed. This is what happens next:
       Run the database on PostgreSQL 16.
    9. Check the database owner, other databases, other programs connected to it
       and the free disk space.
-  10. Dump the database to .data/backups/backup_<date>_<time>_pre-pg18.dump.
+  10. Dump the database to .data/backups/backup_<date>_<time>_pre-pg18.dump, record a
+      fingerprint of every table, stop the database.
   11. Read the whole dump back, record its SHA-256 checksum, keep a second copy in
-      .data/pg-upgrade, record a fingerprint of every table, stop the database.
+      .data/pg-upgrade.
   12. Create a new PostgreSQL 18 database in .data/pgdata-18.new.
   13. Check both copies of the dump against the checksum, restore one into it.
   14. Compare the fingerprints. Any difference stops here, with your 16 data untouched.
@@ -1396,6 +1444,30 @@ IFS='|' read -r major owner size others <<<"$info"
 [[ $owner == t ]] || die "The role named by POSTGRES_USER does not own the database POSTGRES_DB." "Make it the owner (ALTER DATABASE ... OWNER TO ...), then run this script again."
 [[ -z $others ]] || die "The server also holds other databases ($others). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
 [[ $size =~ ^[0-9]+$ ]] || die "Could not read the database size."
+# The dump carries no roles. A role made by hand (object IDs from 16384 on) would be gone on
+# 18, and a restore that grants something to it would fail.
+roles=$(psql_in db <<<"SELECT coalesce(string_agg(rolname, ', ' ORDER BY rolname), '') FROM pg_roles WHERE oid >= 16384;") ||
+	die "Could not list the roles of the server (message above)."
+[[ -z $roles ]] || die "The server has other roles ($roles). This script moves only the Model Hotel database, not roles, so their logins and rights would be lost." "Follow the manual steps on the wiki page Upgrading PostgreSQL, and read its note on extra roles first."
+# The dump carries the Model Hotel database only. Tables or other objects that someone put
+# into a default database would be left behind without a word. PostgreSQL's own objects have
+# an object ID below 16384, so anything from there on in a system catalog of that database
+# is the operator's (the schemas of temporary tables aside, which PostgreSQL keeps).
+defaults=$(psql_in db <<<"SELECT datname FROM pg_database WHERE datname IN ('postgres', 'template1') AND datname <> current_database() AND datallowconn ORDER BY 1;") ||
+	die "Could not list the default databases of the server (message above)."
+for d in $defaults; do
+	objs=$(pg_in db sh -c 'exec psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$d" <<<"SELECT format('SELECT %L FROM pg_catalog.%I WHERE %s LIMIT 1', c.relname, c.relname, CASE c.relname
+		WHEN 'pg_largeobject_metadata' THEN 'true'
+		WHEN 'pg_class' THEN 'oid >= 16384 AND relpersistence <> ''t'''
+		WHEN 'pg_namespace' THEN 'oid >= 16384 AND nspname !~ ''^pg_(toast_)?temp_'''
+		WHEN 'pg_type' THEN 'oid >= 16384 AND typnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname ~ ''^pg_(toast_)?temp_'')'
+		ELSE 'oid >= 16384' END)
+	FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = 'oid' AND a.attnum > 0
+	WHERE c.relnamespace = 'pg_catalog'::regnamespace AND c.relkind = 'r' AND NOT c.relisshared ORDER BY 1
+\gexec") ||
+		die "Could not look into the default database \"$d\" of the server (message above)." "The role named by POSTGRES_USER must be able to connect to it."
+	[[ -z $objs ]] || die "The default database \"$d\" on this server holds tables or other objects of yours (PostgreSQL lists them in ${objs//$'\n'/, }). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
+done
 # Settings made with ALTER SYSTEM live in the data folder, not in a dump: named at the end.
 ALTERED=$(psql_in db <<<"SELECT coalesce(string_agg(DISTINCT name, ', ' ORDER BY name), '') FROM pg_file_settings WHERE sourcefile LIKE '%/postgresql.auto.conf';" 2>/dev/null) || ALTERED=''
 no_other_clients
@@ -1403,16 +1475,12 @@ avail=$(free_kb) || die "Could not read the free space of $DATA from df." "Check
 need=$((size * 5 / 2 / 1024 + 1))
 ((avail >= need)) || die "Not enough free space: $((need / 1024)) MB needed on the filesystem of $DATA (2.5 times the $((size / 1048576)) MB database: the new cluster, its WAL and the dump), $((avail / 1024)) MB free." "Free up space there, then run this script again."
 
-at "Step 10" "dumping the idle 16 database"
-DUMP_TIME=$(date -u +%s)
-DUMP=backup_$(date -u -d "@$DUMP_TIME" +%Y%m%d_%H%M%S)_pre-pg18.dump
+at "Step 10" "dumping the idle 16 database; fingerprint; stopping it"
 mk_backups || die "Could not create .data/backups (message above)."
-PARTIAL=$DUMP.partial
-dc exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-password' </dev/null |
-	fsin dump 1000:1000 'umask 077; f=/d/backups/$1; test ! -e "$f"; : >"$f"; chmod 600 "$f"; cat >"$f"' "$PARTIAL" ||
-	die "The dump failed (message above)." "If the disk is full, free up space, then run this script again."
+dump_and_stop
+SYSID16=$SYSID CKPT16=$CKPT
 
-at "Step 11" "reading the whole dump back; checksum; second copy; fingerprint"
+at "Step 11" "reading the whole dump back; checksum; second copy"
 toc=$(fs verify 1000:1000 'f=/d/backups/$1; pg_restore -f /dev/null "$f"; stat -c "size=%s" "$f"; echo "sha256=$(sha256sum <"$f" | cut -d " " -f 1)"; pg_restore --list "$f"' "$PARTIAL") ||
 	die "The dump did not read back in full, so it cannot be trusted (message above)." "If the disk is full or failing, fix that, then run this script again."
 dsize=${toc#*size=}
@@ -1421,6 +1489,11 @@ HASH=${toc#*sha256=}
 HASH=${HASH%%$'\n'*}
 [[ $dsize =~ ^[0-9]+$ ]] || die "Could not read the size of the dump."
 [[ $HASH =~ ^[0-9a-f]{64}$ ]] || die "Could not compute the checksum of the dump."
+[[ $BEFORE == *'tbl|'* && $BEFORE == *'mig|'* ]] || die "The 16 database has no tables or no schema_migrations rows; this does not look like a Model Hotel database."
+while IFS='|' read -r kind name n _; do
+	if [[ $kind != tbl || $n == 0 ]]; then continue; fi
+	[[ $toc == *" TABLE DATA ${name%%.*} ${name#*.} "* ]] || die "The dump holds no data for table $name, which has $n rows."
+done <<<"$BEFORE"
 fs verify 1000:1000 'f=/d/backups/$1; test ! -e "$f"; mv "$f.partial" "$f"' "$DUMP" || die "Could not rename the checked dump into place."
 PARTIAL=''
 printf '%s  %s\n' "$HASH" "$DUMP" | write_pgup "$DUMP.sha256" || die "Could not write the checksum file .data/pg-upgrade/$DUMP.sha256."
@@ -1429,18 +1502,9 @@ avail=$(free_kb) || die "Could not read the free space of $DATA from df."
 fs files 0:0 'c=/d/pg-upgrade/$1; umask 077; test ! -e "$c"; cp "/d/backups/$1" "$c.partial"; chmod 600 "$c.partial"; cmp "/d/backups/$1" "$c.partial"; chown "$2" "$c.partial"; mv "$c.partial" "$c"' "$DUMP" "$OWNER" ||
 	die "Could not make or check the second copy of the dump in .data/pg-upgrade." "Check the free space, then run this script again."
 check_copies "$DUMP" "$HASH" both || die "The copies of the dump do not match the checksum just taken."
-# The fingerprint is read last and sealed by the stop. A change made between the dump and
-# this fingerprint shows at step 14, where the restored dump is compared with it.
-seal_and_stop
-[[ $BEFORE == *'tbl|'* && $BEFORE == *'mig|'* ]] || die "The 16 database has no tables or no schema_migrations rows; this does not look like a Model Hotel database."
-while IFS='|' read -r kind name n _; do
-	if [[ $kind != tbl || $n == 0 ]]; then continue; fi
-	[[ $toc == *" TABLE DATA ${name%%.*} ${name#*.} "* ]] || die "The dump holds no data for table $name, which has $n rows."
-done <<<"$BEFORE"
 DUMP_OK=1
 printf '%s\n' "$BEFORE" | write_pgup before.txt || die "Could not write .data/pg-upgrade/before.txt."
 printf '%s\n' "$BEFORE" | write_pgup "$DUMP.fingerprint" || die "Could not write .data/pg-upgrade/$DUMP.fingerprint."
-SYSID16=$SYSID CKPT16=$CKPT
 [[ $CKPT16 =~ ^[0-9A-F]+/[0-9A-F]+$ ]] || die "Could not read the latest checkpoint of the stopped 16 database with pg_controldata."
 
 at "Step 12" "building PostgreSQL 18 in .data/pgdata-18.new"
