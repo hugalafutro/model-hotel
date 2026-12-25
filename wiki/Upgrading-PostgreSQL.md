@@ -234,7 +234,8 @@ Every refusal below changes nothing. The app keeps running.
   coreutils 8.24 or later ... and flock (util-linux)`: the host is too old. Run the script on
   a current Linux host, or use [Route 2](#route-2-by-hand).
 - `docker is not installed or not on PATH`: install Docker with the compose plugin.
-- `Another run of this script is going on in <your folder>`: only one run at a time. Wait
+- `Another run of this script is going on in <your folder>` (or `with the data folder
+  <folder>`, when another install folder reaches the same data): only one run at a time. Wait
   until the other one has finished. If you stopped one, wait until it has really exited.
   There is no lock file to delete.
 - `There is no compose file in <your folder>`: you are in the wrong folder. `cd` to the folder
@@ -700,12 +701,13 @@ that nothing changed the database from here on:
 
 ```bash
 docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1' > .data/pg16-backup/xid-before.txt <<'SQL'
-SELECT pg_snapshot_xmin(s) || ' ' || pg_snapshot_xmax(s) FROM pg_current_snapshot() s;
+SELECT string_agg((x >> 32) || ':' || (x & 4294967295), ' ')
+FROM (SELECT unnest(ARRAY[pg_snapshot_xmin(s), pg_snapshot_xmax(s)])::text::bigint AS x FROM pg_current_snapshot() s) t;
 SQL
 cat .data/pg16-backup/xid-before.txt
 ```
 
-It prints the same number twice, for example `733 733`. Two different numbers mean a change is
+It prints the same value twice, for example `0:733 0:733`. Two different values mean a change is
 still in progress (PostgreSQL's own background maintenance, most likely): wait a few seconds
 and run both commands again.
 
@@ -788,9 +790,9 @@ docker compose run --rm --no-deps -T --entrypoint pg_controldata db | grep -E 'c
 cat .data/pg16-backup/xid-before.txt
 ```
 
-The first line must end in `shut down`. The second ends in a number after a colon, such as
-`0:733`: that number must be the one `xid-before.txt` holds. Then nothing wrote to the
-database between step 2 and the stop, so the backup holds everything. If the number is
+The first line must end in `shut down`. The second ends in a value such as `0:733`: it must
+be the one `xid-before.txt` holds. Then nothing wrote to the
+database between step 2 and the stop, so the backup holds everything. If the value is
 higher, something did write (PostgreSQL's background maintenance, or a program you did not
 stop) and the backup may lack that change: start the database again with
 `docker compose up -d db`, wait a minute, and repeat from the transaction counter in step 2.

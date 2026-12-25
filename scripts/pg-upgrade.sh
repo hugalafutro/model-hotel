@@ -1013,6 +1013,11 @@ fi
 # on the folder itself (no file is left behind) and ends with the last process holding it.
 exec 9<"$ROOT"
 flock -n 9 || die "Another run of this script is going on in $ROOT." "Wait until it has finished (or until a stopped one has exited), then run this script again."
+# The data folder too: another install folder can reach the same one through a link.
+if [[ -d $DATA ]]; then
+	exec 8<"$DATA"
+	flock -n 8 || die "Another run of this script is going on with the data folder $DATA, started from another folder." "Wait until it has finished (or until a stopped one has exited), then run this script again."
+fi
 [[ -n ${COMPOSE_FILE-} || -e compose.yaml || -e compose.yml || -e docker-compose.yml || -e docker-compose.yaml ]] ||
 	die "There is no compose file in $ROOT." "Run this script from the folder that holds docker-compose.yml, for example: cd /path/to/model-hotel && scripts/pg-upgrade.sh"
 bad='[,"\<>&[:cntrl:]]'

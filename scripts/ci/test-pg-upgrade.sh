@@ -50,7 +50,7 @@ SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap start
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
-  shell-major database-url old-app-image env-file locked no-terminal)
+  shell-major database-url old-app-image env-file locked locked-data no-terminal)
 FAILURE_CASES=(kill truncate disk stuck-docker client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
@@ -1000,7 +1000,18 @@ refusal_case() {
     ) &
     LOCKER=$!
     sleep 1
-    ere='Another run of this script is going on' ;;
+    ere='Another run of this script is going on in' ;;
+  locked-data)
+    # A run started from another install folder, whose .data is a link to this one, holds
+    # the lock on the data folder.
+    (
+      exec 8<"$FX/.data"
+      flock -n 8
+      exec sleep 600
+    ) &
+    LOCKER=$!
+    sleep 1
+    ere='Another run of this script is going on with the data folder' ;;
   no-terminal)
     args=()
     ere='not a terminal' ;;
@@ -1008,7 +1019,7 @@ refusal_case() {
   snapshot "$FX/work/r-$c.0"
   pgup "refuse-$c" "${args[@]}"
   PGUP_ENV=()
-  if [ "$c" = locked ]; then
+  if [ "$c" = locked ] || [ "$c" = locked-data ]; then
     kill "$LOCKER"
     wait "$LOCKER" 2>/dev/null || true
   fi
@@ -1549,8 +1560,8 @@ case " $* " in
   : >"$MARK.stuck"
   # The script's exit handler ignores TERM and this stand-in inherits that, so "timeout" has
   # to KILL it, and where that ends only the stand-in itself the sleep lives on. It must not
-  # keep the script's folder lock (fd 9) or its log pipe; the case ends it afterwards.
-  sleep 300 9<&- >/dev/null 2>&1 &
+  # keep the script's locks (fd 8 and 9) or its log pipe; the case ends it afterwards.
+  sleep 300 8<&- 9<&- >/dev/null 2>&1 &
   echo "$!" >"$MARK.pid"
   wait "$!"
   : >"$MARK.outlived"
