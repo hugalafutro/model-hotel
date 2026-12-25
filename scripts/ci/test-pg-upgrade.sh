@@ -1547,7 +1547,11 @@ EOF
 case " $* " in
 *" rm -f -v $P-pgup-check "*)
   : >"$MARK.stuck"
-  sleep 300
+  # A Docker CLI that is ended leaves no process behind. A child left here would keep the
+  # script's folder lock into the next case where "timeout" ends only this stand-in itself.
+  sleep 300 &
+  trap 'kill "$!"; exit 143' TERM
+  wait "$!"
   : >"$MARK.outlived"
   exit 0 ;;
 esac
