@@ -48,10 +48,10 @@ readonly ENV_RE='^[[:space:]]*(export[[:space:]]+)?POSTGRES_MAJOR[[:space:]]*[=:
 
 SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap startup-guard upgrade
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
-REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar no-dotenv db-image-pinned
+REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar sidecar-parent no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked locked-data no-terminal)
-FAILURE_CASES=(kill truncate disk stuck-docker client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -734,6 +734,8 @@ SH
   grep -qx "recorded=$sum" <<<"$res" || fail ".data/pg-upgrade/$DUMP.sha256 is missing or does not match the dump"
   grep -qx 'beforeafter=same' <<<"$res" || fail "before.txt and after.txt differ or are missing"
   grep -qx 'rollbacktxt=yes' <<<"$res" || fail "no ROLLBACK.txt"
+  # The note an operator opens belongs to whoever ran the script, not to the owner of .data.
+  [ -r "$FX/.data/pg-upgrade/ROLLBACK.txt" ] || fail "the user who ran the script cannot read ROLLBACK.txt"
   grep -qx 'log=yes' <<<"$res" || fail "no log in .data/pg-upgrade"
   grep -q '^record=' <<<"$res" || fail "no record of the completed upgrade in .data/pg-upgrade naming $DUMP and its checksum"
   api GET /api/backups | jq -e --arg d "$DUMP" 'any(.[]; .filename == $d and .origin == "manual")' >/dev/null ||
@@ -940,6 +942,12 @@ refusal_case() {
     write_override "$IMAGE" '' $'  sidecar:\n    image: postgres:16-alpine\n    entrypoint: ["sleep", "600"]\n    network_mode: none\n    stop_grace_period: 1s\n    volumes:\n      - ./.data/pgdata:/var/lib/postgresql/data:ro'
     docker compose up -d sidecar >/dev/null 2>&1 || fail "refusal $c: could not start the second service"
     ere="The container $P-sidecar-1 also uses the data folder [.]data/pgdata, and it is not the db container" ;;
+  sidecar-parent)
+    # A second service with the whole .data folder writable: the database files are in its
+    # reach, and nothing stops it.
+    write_override "$IMAGE" '' $'  sidecar:\n    image: postgres:16-alpine\n    entrypoint: ["sleep", "600"]\n    network_mode: none\n    stop_grace_period: 1s\n    volumes:\n      - ./.data:/all'
+    docker compose up -d sidecar >/dev/null 2>&1 || fail "refusal $c: could not start the second service"
+    ere="The container $P-sidecar-1 has the folder [.]data, which holds the database files in [.]data/pgdata, mounted writable" ;;
   no-dotenv)
     PGUP_ENV=(COMPOSE_DISABLE_ENV_FILE=1)
     ere='COMPOSE_DISABLE_ENV_FILE is set' ;;
@@ -1046,7 +1054,7 @@ refusal_case() {
   linked-mount)
     docker rm -f -v "${P}x-db-1" >/dev/null || fail "refusal $c: could not remove the container on the linked data folder"
     rm "$RUN_DIR/link-$P" ;;
-  sidecar)
+  sidecar | sidecar-parent)
     docker compose rm -sf sidecar >/dev/null 2>&1 || fail "refusal $c: could not remove the second service"
     write_override ;;
   db-image-pinned | database-url | old-app-image | env-file | wal-env | wal-args | nested-mount | db-user) write_override ;;
@@ -1572,6 +1580,23 @@ EOF
     if [ -s "$FX/shim/fired.pid" ]; then kill -KILL "$(cat "$FX/shim/fired.pid")" 2>/dev/null || true; fi
     [ -e "$FX/shim/fired.stuck" ] || fail "failure $c: the hanging Docker call never ran, so this case proves nothing"
     [ ! -e "$FX/shim/fired.outlived" ] || fail "failure $c: the script waited five minutes for a Docker call that hung" ;;
+  stuck-log)
+    # The log cannot be written, as on a stalled disk: tee, which carries the output to the
+    # terminal and to the log, takes nothing in. The way back must reach the terminal anyway.
+    ere='The log of this run: '
+    df_shim
+    cat >"$FX/shim/tee" <<EOF
+#!/usr/bin/env bash
+# The script's start-up check of tee (on /dev/null) passes through.
+case " \$* " in *" /dev/null "*) exec $(printf %q "$(command -v tee)") "\$@" ;; esac
+# The stand-in lives on after the run; it must not keep the script's locks (fd 8 and 9).
+echo "\$\$" >$(printf %q "$FX/shim/fired.pid")
+exec sleep 300 8<&- 9<&-
+EOF
+    chmod 755 "$FX/shim/tee"
+    pgup fail-stuck-log --yes
+    if [ -s "$FX/shim/fired.pid" ]; then kill -KILL "$(cat "$FX/shim/fired.pid")" 2>/dev/null || true; fi
+    [ -s "$FX/shim/fired.pid" ] || fail "failure $c: the stand-in for tee never ran, so this case proves nothing" ;;
   client)
     # Another session on the server once the app is stopped: a change it made during
     # the upgrade would be in neither the dump nor the fingerprint. It sits on the default
@@ -2043,6 +2068,13 @@ sc_half_swap() {
   dir_facts
   [ "${INO[pgdata]}" = - ] || fail "a start line pasted after a refused folder command set up a new .data/pgdata"
   [ "${INO[pgdata-pg16]}" = "$PRE_INO16" ] || fail "the refused paste touched .data/pgdata-pg16"
+  # The same paste with a folder in the way: the folder command says what is in the way.
+  rw_sh <<<'mkdir /d/pgdata'
+  paste_printed < <(printed_block "$OUT" '^- [.]data/pgdata-pg16 [(]') >"$SC_DIR/blocked-paste.out" 2>&1
+  sed 's/^/    /' "$SC_DIR/blocked-paste.out"
+  rw_sh <<<'rmdir /d/pgdata'
+  grep -q 'Nothing was moved: [.]data/pgdata is in the way' "$SC_DIR/blocked-paste.out" || fail "a folder command that refused did not say what is in the way"
+  [ -z "$(docker compose ps -q)" ] || fail "a paste with a folder in the way started the deployment"
   printed_block "$OUT" '^- [.]data/pgdata-pg16 [(]' | run_printed
   assert_on 16 16 loose
   [ "${INO[pgdata]}" = "$PRE_INO16" ] || fail "the put-back commands did not bring back the original 16 folder"

@@ -256,6 +256,12 @@ Every refusal below changes nothing. The app keeps running.
   mounted (a second service you added, the leftover of a renamed service, a
   `docker compose run`). The script stops only the app and the database. Stop that container,
   or take the folder out of that service, then run the script again.
+- `The container <name> has the folder .data, which holds the database files in .data/pgdata,
+  mounted writable`: a running container other than the app and the database (a backup tool,
+  a file browser) has the whole `.data` folder and could change the database files while the
+  script copies and moves them. Stop it, or make its mount read-only (`:ro`), then run the
+  script again. The script does not look at mounts of folders above `.data`, such as `/` or
+  your home folder: keep such tools away from `.data/pgdata` during the upgrade yourself.
 - `The container <name> uses the data folder .data/pgdata, but it is not part of the compose
   project this run reads`: the stack was started under another project name than the one the
   script sees, for example with `docker compose -p <name>`, or with `COMPOSE_PROJECT_NAME`
@@ -532,7 +538,8 @@ If a command fails in a way the script did not expect, the line reads
 messages above say why.` If you press Ctrl-C, it reads `Interrupted at Step N.` Both print the
 same way back. The commands it prints are safe to paste as a block: each one checks the
 folder it is about to touch first, and a line that does not fit the folders as they are
-refuses with a short message and changes nothing. A command that renames a data folder also
+refuses with a short message (`Nothing was moved: ...`, `.env not changed: ...` or
+`Not started: ...`) and changes nothing. A command that renames a data folder also
 refuses while a database server still runs on it: `Nothing was moved: PostgreSQL is running
 on .data/pgdata, or crashed there.` That means the `stop` line before it did not stop the
 database. If you see such a refusal, stop and read the lines above it before you run

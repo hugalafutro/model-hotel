@@ -172,12 +172,17 @@ live_check() {
 		printf '%s' "if [ -e $f/postmaster.pid ]; then echo \"Nothing was moved: PostgreSQL is running on .data/$f, or crashed there. $how\"; exit 1; fi; "
 	done
 }
+# need COND WHY: a check in a printed folder command. Pasted line by line, a check that fails
+# must say so itself: the lines after it only say that they changed nothing.
+need() { printf '%s' "$1 || { echo \"Nothing was moved: $2\"; exit 1; }; "; }
+free() { need "[ ! -e $1 ] && [ ! -L $1 ]" ".data/$1 is in the way."; }
+holds() { need "[ \"\$(cat $1/PG_VERSION 2>/dev/null)\" = $2 ]" ".data/$1 does not hold a PostgreSQL $2 database${3-}."; }
 # mv_cmd FOLDER MAJOR: FOLDER becomes .data/pgdata, only if .data/pgdata is missing.
-mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test ! -e pgdata; test ! -L pgdata; test \"\$(cat $1/PG_VERSION)\" = $2; $(live_check "$1")mv -T $1 pgdata'"; }
+mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; $(free pgdata)$(holds "$1" "$2")$(live_check "$1")mv -T $1 pgdata'"; }
 # back_cmd KEEP MAJOR PARK LIVE: KEEP becomes .data/pgdata again; the current one, which must
 # be PostgreSQL LIVE, is parked as PARK. The check on LIVE refuses commands kept from an
 # earlier round trip: by then .data/pgdata is the other version, and another database.
-back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; test \"\$(cat $1/PG_VERSION)\" = $2; test ! -e $3; test ! -L $3; $(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then test ! -L pgdata; test \"\$(cat pgdata/PG_VERSION)\" = $4; mv -T pgdata $3; fi; test ! -e pgdata; mv -T $1 pgdata'"; }
+back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; $(holds "$1" "$2")$(free "$3")$(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then $(need '[ ! -L pgdata ]' '.data/pgdata is a link.')$(holds pgdata "$4" ", so these commands are from an earlier run")mv -T pgdata $3; fi; test ! -e pgdata; mv -T $1 pgdata'"; }
 LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VERSION\" 2>&1)\"; done'"
 # major_cmd MAJOR: set POSTGRES_MAJOR=MAJOR in .env, only when .data/pgdata holds that major.
 # The commands are pasted line by line, so a folder command that refused does not stop the
@@ -195,7 +200,7 @@ up_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test -s /d/pgdata/PG_VERSION |
 # ./.data at /d and this script's stdin attached. Needed because ./.data/pgdata belongs to
 # uid 70 and ./.data/backups to uid 1000. fs is the same with no input. LIMIT is empty until
 # the run ends: on_exit puts a time limit in front of every Docker call it makes.
-LIMIT=()
+LIMIT=() CLOSING=''
 fsin() {
 	"${LIMIT[@]}" docker run --rm -i --name "$P-pgup-$1" --network none --user "$2" --entrypoint sh \
 		--mount "$MOUNT_DATA" "$IMG16" -ec "$3" sh "${@:4}"
@@ -564,14 +569,27 @@ way_back() {
 	esac
 }
 
+# closing TEXT: to the terminal now, and kept for the log.
+closing() {
+	CLOSING+=$1
+	printf '%s' "$1" >&2
+}
 on_exit() {
 	local rc=$? code=0
 	set +eu
-	trap '' INT TERM HUP
+	trap '' INT TERM HUP PIPE
+	# Once the log is open, the output goes to the terminal through tee, which writes the log
+	# too. A stalled disk (often what stopped the run) blocks tee, and with it everything
+	# printed after: the way back. So this handler writes to the terminal itself, after a short
+	# wait for tee to print what the run already wrote, and copies its text to the log last.
+	if [[ -n $TEE ]]; then
+		exec >&7 2>&7
+		timeout -k 1 5 tail --pid="$TEE" -s 0.1 -f /dev/null 2>/dev/null
+	fi
 	if ((rc == 129 || rc == 130 || rc == 143)); then
-		printf '\nInterrupted at %s.\n' "$WHERE" >&2
+		closing "$(printf '\nInterrupted at %s.' "$WHERE")"$'\n'
 	elif ((rc != 0 && !DIED)); then
-		printf '\nSTOPPED at %s: a command failed unexpectedly (status %s, line %s of the script). The messages above say why.\n' "$WHERE" "$rc" "$LAST_LINE" >&2
+		closing "$(printf '\nSTOPPED at %s: a command failed unexpectedly (status %s, line %s of the script). The messages above say why.' "$WHERE" "$rc" "$LAST_LINE")"$'\n'
 	fi
 	# From here on every Docker call has a time limit. Ctrl-C is off in this handler, and a
 	# Docker daemon that hangs (a stalled disk is often what stopped the run) would otherwise
@@ -585,17 +603,17 @@ on_exit() {
 			"${LIMIT[@]}" docker rm -f -v "$SIDE" >/dev/null 2>&1
 		fi
 		if [[ -n $PARTIAL ]] && ! fs files 1000:1000 'rm -f "/d/backups/$1"' "$PARTIAL" >/dev/null 2>&1; then
-			printf 'Could not delete the unfinished dump .data/backups/%s; delete it by hand.\n' "$PARTIAL" >&2
+			closing "Could not delete the unfinished dump .data/backups/$PARTIAL; delete it by hand."$'\n'
 		fi
 	fi
 	if ((rc != 0)); then
 		case $STAGE in preflight) code=1 ;; stopped) code=2 ;; finished) code=0 ;; *) code=3 ;; esac
-		way_back >&2
+		closing "$(way_back 2>&1)"$'\n'
 	fi
-	if [[ -n $LOG ]]; then printf '\nThe log of this run: %s\n' "$LOG" >&2; fi
+	if [[ -n $LOG ]]; then closing $'\n'"The log of this run: $LOG"$'\n'; fi
 	if [[ -n $TEE ]]; then
-		exec >&- 2>&-
-		wait "$TEE"
+		"${LIMIT[@]}" tail --pid="$TEE" -s 0.1 -f /dev/null 2>/dev/null
+		"${LIMIT[@]}" sh -c 'cat >>"$1"' sh "$LOG" <<<"${CLOSING%$'\n'}" 2>/dev/null
 	fi
 	exit "$code"
 }
@@ -899,17 +917,20 @@ start_log() {
 	LOG=$DATA/pg-upgrade/$1-$(date +%Y%m%d-%H%M%S).log
 	fs files 0:0 'if [ ! -d /d/pg-upgrade ]; then mkdir /d/pg-upgrade; chmod 755 /d/pg-upgrade; fi; chown "$1" /d/pg-upgrade; umask 077; : >>"/d/pg-upgrade/$2"; chmod 600 "/d/pg-upgrade/$2"; chown "$3" "/d/pg-upgrade/$2"' \
 		"$OWNER" "${LOG##*/}" "$(id -u):$(id -g)"
+	exec 7>&2 # the terminal, for the exit handler
 	exec > >(
 		trap '' INT TERM HUP
-		exec tee -a --output-error=warn -- "$LOG"
+		exec tee -a --output-error=warn -- "$LOG" 7>&-
 	) 2>&1
 	TEE=$!
 	printf 'Model Hotel PostgreSQL %s, %s, in %s\n' "$1" "$START" "$ROOT"
 }
-# write_pgup FILE: stdin into .data/pg-upgrade/FILE, mode 600, replaced atomically. The mode
+# write_pgup FILE [USER]: stdin into .data/pg-upgrade/FILE, mode 600, replaced atomically.
+# USER is the owner of .data unless given: the notes an operator reads (ROLLBACK.txt,
+# UNDO-ROLLBACK.txt) are given to the user who runs this script, as the log is. The mode
 # is set with chmod everywhere in this script: a default ACL on .data overrides the umask.
 write_pgup() {
-	fsin files "$OWNER" 'umask 077; f=/d/pg-upgrade/$1; : >"$f.partial"; chmod 600 "$f.partial"; cat >"$f.partial"; sync; mv -f "$f.partial" "$f"' "$1"
+	fsin files 0:0 'umask 077; f=/d/pg-upgrade/$1; : >"$f.partial"; chmod 600 "$f.partial"; chown "$2" "$f.partial"; cat >"$f.partial"; sync; mv -f "$f.partial" "$f"' "$1" "${2:-$OWNER}"
 }
 # no_other_clients: the app is stopped, so any other session on the server (a sidecar from
 # an override, a tool on a published port) could write a change that the dump and the
@@ -1066,7 +1087,8 @@ APP=$(service "$J18" app) || die "The compose project $P has no app service." "R
 # holds the same files under another path.
 PHYS=$(pwd -P)
 REAL=$(readlink -f -- "$DATA/pgdata" 2>/dev/null) || REAL=''
-mfmt='{{$c := .}}{{range .Mounts}}{{$c.Name}}|{{$c.State.Status}}|{{index $c.Config.Labels "com.docker.compose.project"}}|{{index $c.Config.Labels "com.docker.compose.service"}}|{{index $c.Config.Labels "com.docker.compose.oneoff"}}|{{.Source}}{{"\n"}}{{end}}'
+REALD=$(readlink -f -- "$DATA" 2>/dev/null) || REALD=''
+mfmt='{{$c := .}}{{range .Mounts}}{{$c.Name}}|{{$c.State.Status}}|{{index $c.Config.Labels "com.docker.compose.project"}}|{{index $c.Config.Labels "com.docker.compose.service"}}|{{index $c.Config.Labels "com.docker.compose.oneoff"}}|{{.RW}}|{{.Source}}{{"\n"}}{{end}}'
 users=''
 for _ in 1 2 3; do # a container removed between the two calls fails the second: read again
 	ids=$(docker ps -aq --no-trunc) ||
@@ -1081,8 +1103,19 @@ if [[ $users == unread ]]; then
 	tail -n 3 <<<"$err" >&2
 	die "Could not read which folders the containers on this host use (message above)." "Check that Docker works (docker info), then run this script again."
 fi
-while IFS='|' read -r cname cstate cproj csvc coneoff csrc; do
+reach=''
+while IFS='|' read -r cname cstate cproj csvc coneoff crw csrc; do
 	if [[ -z $csrc ]]; then continue; fi
+	# The whole .data folder, writable, in a running container: the database files are in
+	# reach of it. The app has that mount, and this script stops the app. Folders above
+	# .data are not looked at: host tools mount / or /home, and would refuse every run.
+	if [[ $csrc == "$DATA" || $csrc == "$PHYS/.data" || (-n $REALD && $(readlink -f -- "$csrc" 2>/dev/null) == "$REALD") ]]; then
+		n=${cname#/}
+		if [[ $cstate == exited || $cstate == created || $cstate == dead || $crw != true || $n == "$P"-pgup-* ]]; then continue; fi
+		if [[ $cproj == "$P" && $coneoff != True && ($csvc == app || $csvc == db) ]]; then continue; fi
+		reach=${reach:-$n} # refused after the loop: a container on .data/pgdata itself says more
+		continue
+	fi
 	if [[ $csrc != "$DATA/pgdata" && $csrc != "$PHYS/.data/pgdata" ]]; then
 		if [[ -z $REAL || $(readlink -f -- "$csrc" 2>/dev/null) != "$REAL" ]]; then continue; fi
 	fi
@@ -1104,6 +1137,10 @@ while IFS='|' read -r cname cstate cproj csvc coneoff csrc; do
 	fi
 	die "The container $cname uses the data folder .data/pgdata, but it is not part of the compose project this run reads ($P)${cproj:+: it belongs to the compose project $cproj}. Going on would start a second PostgreSQL server on the same files." "${hints[@]}"
 done <<<"$users"
+if [[ -n $reach ]]; then
+	die "The container $reach has the folder .data, which holds the database files in .data/pgdata, mounted writable, and it is not the app or db container of this compose project. This script stops only the app and the database, so $reach could change the files while they are copied and moved." \
+		"Stop it (docker stop $reach), or make that mount read-only, then run this script again."
+fi
 case $(image_of "$DBNOW") in
 '"postgres:16-alpine"') CFG_MAJ=16 ;;
 '"postgres:18-alpine"') CFG_MAJ=18 ;;
@@ -1176,7 +1213,7 @@ rmcmd() { printf '  %s' "$RUNQ rm -rf /d/$1"; }
 # offered where that can be the case. The app refuses to start on such a database, so "the
 # dashboard shows your data" tells the two apart.
 ASIDE=("If the dashboard does not open, or shows none of your data, .data/pgdata is such an empty database. Move it out of the way:"
-	"  $(dcr stop -t 300 app db)" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; $(live_check pgdata)mv -T pgdata pgdata-empty'"
+	"  $(dcr stop -t 300 app db)" "  $RUNQ sh -ec 'cd /d; $(free pgdata-empty)$(live_check pgdata)mv -T pgdata pgdata-empty'"
 	"Then run this script again: it prints the commands that put one of the kept folders in place.")
 SEEN="First open the dashboard and make sure it shows your data: then .data/pgdata is your current database."
 if [[ $MODE == upgrade ]]; then
@@ -1491,7 +1528,7 @@ if [[ $MODE == rollback ]]; then
 	at "Rollback step 3" "swapping the data folders"
 	[[ -z $(dc ps -q --status running --status restarting app db) ]] ||
 		die "The app or db container is running again; something else started it." "Stop whatever started it, then follow the commands below."
-	rollback_text | write_pgup UNDO-ROLLBACK.txt
+	rollback_text | write_pgup UNDO-ROLLBACK.txt "$(id -u):$(id -g)"
 	do_swap
 
 	at "Rollback step 4" "setting POSTGRES_MAJOR=16 in .env"
@@ -1633,7 +1670,7 @@ controldata pgdata-18.new "$IMG18" || die "Could not read the system identifier 
 SYSID18=$SYSID
 [[ -z $(dc ps -q --status running --status restarting app db) ]] ||
 	die "The app or db container is running again; something else started it." "Stop whatever started it, then follow the commands below."
-upgrade_text | write_pgup ROLLBACK.txt
+upgrade_text | write_pgup ROLLBACK.txt "$(id -u):$(id -g)"
 # The record a rollback reads, written before the swap so that no stop at or after it (a
 # Ctrl-C, a lost connection, a failed write) leaves a live 18 database without one. A
 # rollback only uses it while .data/pgdata is the 18 database it names (sysid18).
