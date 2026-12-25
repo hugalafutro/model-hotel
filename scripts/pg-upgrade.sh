@@ -150,6 +150,12 @@ QROOT=$(printf '%q' "$ROOT")
 # DCQ: "docker compose" as the printed commands spell it. Guard 1 adds the compose selection
 # found in the shell (COMPOSE_FILE and the like) in front of it.
 DCQ='docker compose'
+# dcr ARGS...: a printed compose command that first goes to the project folder. The printed
+# commands are pasted one by one, also days later and from another folder. A line of its own
+# that changes the folder can fail (the folder was renamed since) while the lines after it
+# still run, and they would then read the compose project and the .env of whatever folder
+# the terminal is in. So every printed command that reads the current folder goes there itself.
+dcr() { printf 'cd %s && %s %s' "$QROOT" "$DCQ" "$*"; }
 MOUNT_DATA="type=bind,src=$DATA,dst=/d"
 QMOUNT="type=bind,src=$QROOT/.data,dst=/d"
 RUNQ="docker run --rm --mount $QMOUNT $IMG16"
@@ -177,8 +183,9 @@ LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VER
 # The commands are pasted line by line, so a folder command that refused does not stop the
 # next line: this one then leaves .env alone, and the deployment comes back as it was.
 # The .env part is wrapped in sh -c "...", so it also works when pasted into fish or zsh (the
-# text inside holds no $, backslash escape or backtick that those shells would change).
-major_cmd() { printf '%s' "$RUNQ sh -c 'test \"\$(cat /d/pgdata/PG_VERSION)\" = $1 || { echo \".env not changed: .data/pgdata is not PostgreSQL $1\"; exit 1; }' && sh -c \"if grep -Eq '$ENV_RE' .env; then sed -i -E 's/$ENV_RE.*/POSTGRES_MAJOR=$1/' .env; else printf '\\nPOSTGRES_MAJOR=$1\\n' >> .env; fi\""; }
+# text inside holds no $, backslash escape or backtick that those shells would change). It
+# goes to the project folder itself, as dcr does: the .env it changes is the one there.
+major_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test \"\$(cat /d/pgdata/PG_VERSION)\" = $1 || { echo \".env not changed: .data/pgdata is not PostgreSQL $1\"; exit 1; }' && sh -c \"if grep -Eq '$ENV_RE' .env; then sed -i -E 's/$ENV_RE.*/POSTGRES_MAJOR=$1/' .env; else printf '\\nPOSTGRES_MAJOR=$1\\n' >> .env; fi\""; }
 
 # fsin NAME USER SCRIPT [ARGS...]: sh in a one-off container named <project>-pgup-NAME, with
 # ./.data at /d and this script's stdin attached. Needed because ./.data/pgdata belongs to
@@ -399,16 +406,16 @@ folder_menu() {
 		v=${HAS[$n]-}
 		if [[ $v != 16 && $v != 18 ]]; then continue; fi
 		printf '\n%s\n' "- .data/$n ($(describe "$n")):"
-		cmd "cd $QROOT" "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "$DCQ up -d"
+		cmd "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "$(dcr up -d)"
 	done
 }
 # pair_menu: the same for the two folders of this run, written before the swap.
 pair_menu() {
 	printf '%s\n' "If .data/pgdata is missing, the swap was cut off half way. Nothing is lost. Either go" \
 		"back to the PostgreSQL $S data (.data/$KEEP, $(describe "$KEEP")):"
-	cmd "cd $QROOT" "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "$DCQ up -d"
+	cmd "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "$(dcr up -d)"
 	printf '%s\n' "or go forward with the PostgreSQL $T data (.data/$NEWDIR, $(describe "$NEWDIR")):"
-	cmd "cd $QROOT" "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "$DCQ up -d"
+	cmd "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "$(dcr up -d)"
 }
 
 # back_cmds: after the swap, the exact commands back to the data this run replaced.
@@ -424,7 +431,7 @@ back_cmds() {
 		cmd "$RUNQ rm -rf /d/$PARK"
 		printf '%s\n' "Then:"
 	fi
-	cmd "cd $QROOT" "$DCQ stop -t 300 app db" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "$DCQ up -d"
+	cmd "$(dcr stop -t 300 app db)" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "$(dcr up -d)"
 	if [[ $MODE == upgrade ]]; then
 		printf '%s\n' "Lost by going back: everything written on 18 since the upgrade (request logs, usage" \
 			"and spend, audit rows, app logs, passkeys enrolled, config changes on a standalone" \
@@ -449,8 +456,8 @@ Settings changed inside PostgreSQL itself (ALTER SYSTEM, ALTER DATABASE ... SET,
 ... SET, or edits of postgresql.conf or pg_hba.conf in the data folder) are not carried
 over: the 18 database starts with its defaults. The old files are in $DATA/pgdata-pg16.$altered
 
-To go back to PostgreSQL 16, run this from $ROOT:
-    scripts/pg-upgrade.sh --rollback
+To go back to PostgreSQL 16, run:
+    cd $QROOT && scripts/pg-upgrade.sh --rollback
 It says what would be lost, asks twice, checks the data, and keeps the 18 data so the
 rollback itself can be undone. The same by hand, without those checks:
 EOF
@@ -483,20 +490,19 @@ way_back() {
 		if [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((VER_READ)) && [[ $VER == "$S" ]]; then
 			printf '%s\n' "Your configuration selects another PostgreSQL version, but the data is $S, so the" \
 				"database cannot start that way. To run on $S:"
-			cmd "cd $QROOT" "$(major_cmd "$S")" "$DCQ up -d"
+			cmd "$(major_cmd "$S")" "$(dcr up -d)"
 		elif [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((!VER_READ)); then
 			printf '%s\n' "Your configuration selects a PostgreSQL version other than $S. If the database" \
 				"does not start, see which version the data is:"
 			cmd "$RUNQ cat /d/pgdata/PG_VERSION"
 			printf '%s\n' "Only if that prints $S, run on $S:"
-			cmd "cd $QROOT" "$(major_cmd "$S")" "$DCQ up -d"
+			cmd "$(major_cmd "$S")" "$(dcr up -d)"
 		fi
 		;;
 	stopped)
 		printf '\n%s\n' "Your PostgreSQL $S data in .data/pgdata was not changed. To bring the deployment back:"
-		cmd "cd $QROOT"
 		if [[ $CFG_MAJ != "$S" ]]; then cmd "$(major_cmd "$S")"; fi
-		cmd "$DCQ up -d"
+		cmd "$(dcr up -d)"
 		if ((NEW_CREATED)); then
 			printf '%s\n' "Before you run this script again, delete the unfinished folder .data/$NEWDIR" \
 				"(nothing in it is needed; it was kept so you can look inside):"
@@ -515,15 +521,13 @@ way_back() {
 				"To go back to the PostgreSQL $S data (.data/$KEEP):"
 			back_cmds
 			para "Only if you decide to keep the PostgreSQL $T data in .data/pgdata anyway:"
-			cmd "cd $QROOT"
 			if [[ $STAGE == swapped ]]; then cmd "$(major_cmd "$T")"; fi
-			cmd "$DCQ up -d"
+			cmd "$(dcr up -d)"
 		else
 			para "The run stopped after the data folders were swapped. Nothing was deleted: the" \
 				"PostgreSQL $T data is in .data/pgdata, the $S data in .data/$KEEP. To go on with $T:"
-			cmd "cd $QROOT"
 			if [[ $STAGE == swapped ]]; then cmd "$(major_cmd "$T")"; fi
-			cmd "$DCQ up -d"
+			cmd "$(dcr up -d)"
 			printf '%s\n' "If it does not come up, see why: $DCQ logs db app" "" \
 				"To go back to the PostgreSQL $S data instead:"
 			back_cmds
@@ -1097,9 +1101,9 @@ VER_READ=1
 if [[ $VER == link ]]; then die ".data/pgdata is a symbolic link; this script only renames a real folder." "Follow the manual steps on the wiki page Upgrading PostgreSQL."; fi
 if ((OTHERDEV)); then die ".data/pgdata is a separate mount (another disk), so it cannot be renamed." "Follow the manual steps on the wiki page Upgrading PostgreSQL."; fi
 if [[ $VER == "$T" ]]; then
-	set -- "  cd $QROOT"
-	if [[ $CFG_MAJ != "$T" ]]; then set -- "$@" "  $(major_cmd "$T")"; fi
-	set -- "$@" "  $DCQ up -d"
+	set --
+	if [[ $CFG_MAJ != "$T" ]]; then set -- "  $(major_cmd "$T")"; fi
+	set -- "$@" "  $(dcr up -d)"
 	if [[ $MODE == upgrade ]]; then
 		die "The database in .data/pgdata is already PostgreSQL 18. There is nothing to upgrade." "To make sure it runs on 18:" "$@" \
 			"To go back to 16, see .data/pg-upgrade/ROLLBACK.txt (or run: scripts/pg-upgrade.sh --rollback)."
@@ -1133,7 +1137,7 @@ rmcmd() { printf '  %s' "$RUNQ rm -rf /d/$1"; }
 # offered where that can be the case. The app refuses to start on such a database, so "the
 # dashboard shows your data" tells the two apart.
 ASIDE=("If the dashboard does not open, or shows none of your data, .data/pgdata is such an empty database. Move it out of the way:"
-	"  cd $QROOT" "  $DCQ stop -t 300 app db" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; $(live_check pgdata)mv pgdata pgdata-empty'"
+	"  $(dcr stop -t 300 app db)" "  $RUNQ sh -ec 'cd /d; test ! -e pgdata-empty; test ! -L pgdata-empty; $(live_check pgdata)mv pgdata pgdata-empty'"
 	"Then run this script again: it prints the commands that put one of the kept folders in place.")
 SEEN="First open the dashboard and make sure it shows your data: then .data/pgdata is your current database."
 if [[ $MODE == upgrade ]]; then
@@ -1479,14 +1483,25 @@ cid=$(dc ps -q db)
 [[ $cid =~ ^[0-9a-f]{12,}$ ]] || die "Could not find the one running db container."
 read_db_env "$cid"
 info=$(psql_in db <<<"SELECT current_setting('server_version_num')::int / 10000, pg_get_userbyid(datdba) = current_user, pg_database_size(oid),
-	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname NOT IN (current_database(), 'postgres', 'template0', 'template1')), '')
+	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname NOT IN (current_database(), 'postgres', 'template0', 'template1')), ''),
+	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname IN ('postgres', 'template1') AND datname <> current_database() AND NOT datallowconn), '')
 	FROM pg_database WHERE datname = current_database();") ||
 	die "Could not connect to PostgreSQL 16 as POSTGRES_USER (message above). The role may not exist." "The role named by POSTGRES_USER must exist and own POSTGRES_DB."
-IFS='|' read -r major owner size others <<<"$info"
+IFS='|' read -r major owner size others closed <<<"$info"
 [[ $major == 16 ]] || die "The db server reports major version $major, not 16."
 [[ $owner == t ]] || die "The role named by POSTGRES_USER does not own the database POSTGRES_DB." "Make it the owner (ALTER DATABASE ... OWNER TO ...), then run this script again."
 [[ -z $others ]] || die "The server also holds other databases ($others). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
+# A default database that takes no connections cannot be looked into below: whatever was put
+# there before it was closed would be left behind. (template0 is closed as PostgreSQL ships
+# it; it is looked into when someone opened it.)
+[[ -z $closed ]] || die "A default database of this server does not accept connections ($closed), so this script cannot check that it holds nothing of yours." "Open it again (ALTER DATABASE ... ALLOW_CONNECTIONS true), then run this script again. Or follow the manual steps on the wiki page Upgrading PostgreSQL."
 [[ $size =~ ^[0-9]+$ ]] || die "Could not read the database size."
+# A standby server, or a tool that reads this server's changes, hangs on a replication slot
+# or a replication connection, and a subscription feeds this server from another one. The 18
+# database is a new one: no slot follows it, and a restored subscription stays switched off.
+repl=$(psql_in db <<<"SELECT coalesce(string_agg(n, ', ' ORDER BY n), '') FROM (SELECT 'the slot ' || slot_name AS n FROM pg_replication_slots UNION ALL SELECT 'a connection from ' || coalesce(host(client_addr), 'inside the db container') FROM pg_stat_replication UNION ALL SELECT 'the subscription ' || subname FROM pg_subscription) r;") ||
+	die "Could not read the replication state of the server (message above)."
+[[ -z $repl ]] || die "This server takes part in replication ($repl): a standby server or a tool reads its changes, or a subscription feeds it. The PostgreSQL 18 database is a new one, so that replication would stop without a word." "Remove the standby, the tool or the subscription and drop its replication slot first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
 # The dump carries no roles. A role made by hand (object IDs from 16384 on) would be gone on
 # 18, and a restore that grants something to it would fail.
 roles=$(psql_in db <<<"SELECT coalesce(string_agg(rolname, ', ' ORDER BY rolname), '') FROM pg_roles WHERE oid >= 16384;") ||

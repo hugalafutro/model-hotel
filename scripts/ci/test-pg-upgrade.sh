@@ -51,7 +51,7 @@ SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap start
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project sidecar no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked no-terminal)
-FAILURE_CASES=(kill truncate disk client default-db template-db extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -117,6 +117,17 @@ TMP_ROOT=$(cd "${TMPDIR:-/tmp}" && pwd -P)
 case $TMP_ROOT/ in "$REPO"/*) echo "::error::TMPDIR must be outside the repository"; exit 2 ;; esac
 RUN_DIR=$(mktemp -d "$TMP_ROOT/mh-pgup-logs.XXXXXX")
 : >"$RUN_DIR/fixtures"
+# Where the printed commands are pasted: a folder that is not the project's, with a .env of
+# its own and no compose file in it or above it.
+ELSEWHERE=$RUN_DIR/elsewhere
+mkdir "$ELSEWHERE"
+printf 'POSTGRES_MAJOR=17\n' >"$ELSEWHERE/.env"
+# What a new install gets: the .env template selects PostgreSQL 18, the compose file alone
+# still means 16 (an existing install has no POSTGRES_MAJOR line).
+grep -qx 'POSTGRES_MAJOR=18' "$REPO/.env.example" ||
+  { echo "::error::.env.example does not set POSTGRES_MAJOR=18: a new install would not get PostgreSQL 18"; exit 2; }
+grep -q 'image: postgres:\${POSTGRES_MAJOR:-16}-alpine' "$REPO/docker-compose.yml" ||
+  { echo "::error::docker-compose.yml does not default the db image to PostgreSQL 16: an existing install would change version by itself"; exit 2; }
 
 # note_volumes [PROJECT FOLDER]: adds the Docker volumes of the project's containers
 # to FOLDER/work/volumes. The 18 image declares VOLUME /var/lib/postgresql, so each
@@ -581,17 +592,25 @@ printed_block() {
 # printed_line FILE ERE: the first printed line that matches, spaces trimmed.
 printed_line() { { grep -m 1 -E -- "$2" "$1" || true; } | sed 's/^ *//'; }
 
-# run_printed: runs the commands on stdin exactly as printed, in the fixture,
-# after checking each one only reaches this fixture. They run without the
-# harness's COMPOSE_PROJECT_NAME and COMPOSE_FILE, as in a terminal opened later:
-# a compose command must find the project by itself ($DCP).
+# run_printed: runs the commands on stdin exactly as printed, after checking each
+# one only reaches this fixture. They run as in a terminal opened later, in another
+# folder ($ELSEWHERE) and without the harness's COMPOSE_PROJECT_NAME and
+# COMPOSE_FILE: a command that reads the current folder must go to the project
+# folder itself, and a compose command must find the project by itself ($DCP).
 printed_ok() { # LINE: only commands that reach nothing but this fixture
   case $1 in
-  "cd $QFX") ;;
-  "$DCP "*) ;;
+  "cd $QFX && $DCP "*) ;;
+  "cd $QFX && docker run --rm --mount type=bind,src=$QFX/.data,dst=/d $IMG16 "*) ;;
   "docker run --rm --mount type=bind,src=$QFX/.data,dst=/d $IMG16 "*) ;;
   *) fail "refusing to run a printed command of an unexpected shape: $1" ;;
   esac
+}
+# elsewhere_untouched: the folder the printed commands were pasted in has a .env of its own,
+# and no printed command may change it. Its version is one the script never writes, so a
+# command that set it to 16 or to 18 shows.
+elsewhere_untouched() {
+  printf 'POSTGRES_MAJOR=17\n' | cmp -s - "$ELSEWHERE/.env" ||
+    fail "a printed command changed the .env of the folder it was pasted in, not the one of the project"
 }
 run_printed() {
   local line script='set -euo pipefail' n=0
@@ -604,8 +623,9 @@ run_printed() {
   log "running the printed commands:"
   printf '%s\n' "$script" | sed 's/^/    $ /'
   note_volumes
-  (cd "$FX" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash -c "$script") 2>&1 | sed 's/^/    > /' || fail "the printed commands failed"
+  (cd "$ELSEWHERE" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash -c "$script") 2>&1 | sed 's/^/    > /' || fail "the printed commands failed"
   note_volumes
+  elsewhere_untouched
 }
 # paste_printed: runs the commands on stdin one line at a time, as a paste into an
 # interactive shell does: a line that fails does not stop the next. Sets PASTE_FAILED
@@ -621,9 +641,10 @@ paste_printed() {
     printed_ok "$line"
     printf '    $ %s\n' "$line"
     note_volumes
-    (cd "$FX" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash -c "$line") </dev/null 2>&1 | sed 's/^/    > /' || PASTE_FAILED=$((PASTE_FAILED + 1))
+    (cd "$ELSEWHERE" && env -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE bash -c "$line") </dev/null 2>&1 | sed 's/^/    > /' || PASTE_FAILED=$((PASTE_FAILED + 1))
   done
   note_volumes
+  elsewhere_untouched
 }
 
 env_check() { # WANT (none|16|18) [strict|loose]
@@ -1526,6 +1547,24 @@ EOF
     live_ident >"$FX/work/f-$c.0"
     : >"$FX/work/fired"
     pgup fail-default-db --yes ;;
+  closed-db)
+    # A default database that takes no connections: the script cannot look into it, so it
+    # cannot know that nothing of the operator's is in there.
+    ere='STOPPED at Step 9: A default database of this server does not accept connections [(]postgres[)]'
+    psql_db <<<'ALTER DATABASE postgres ALLOW_CONNECTIONS false;' || fail "failure $c: could not close the postgres database"
+    live_ident >"$FX/work/f-$c.0"
+    : >"$FX/work/fired"
+    pgup fail-closed-db --yes ;;
+  repl-slot)
+    # A replication slot (a standby or a tool reads this server's changes) and a subscription
+    # (another server feeds this one): neither would follow to the new 18 database.
+    ere='STOPPED at Step 9: This server takes part in replication [(]the slot pgup_slot, the subscription pgup_sub[)]'
+    psql_db <<<"SELECT pg_create_physical_replication_slot('pgup_slot');" >/dev/null || fail "failure $c: could not create a replication slot"
+    psql_db <<<"CREATE SUBSCRIPTION pgup_sub CONNECTION 'dbname=nowhere' PUBLICATION pgup_pub WITH (connect = false, slot_name = NONE);" >/dev/null 2>&1 ||
+      fail "failure $c: could not create a subscription"
+    live_ident >"$FX/work/f-$c.0"
+    : >"$FX/work/fired"
+    pgup fail-repl-slot --yes ;;
   template-db)
     # A database of the operator's that is marked as a template. The list of other
     # databases must not skip it: the dump does not carry it.
@@ -1673,6 +1712,9 @@ SH
   assert_on 16 none
   [ "$c" != swap ] || rw_sh <<<'rmdir /d/pgdata-pg16'
   [ "$c" != extra-role ] || psql_db <<<'DROP ROLE pgup_reader;' || fail "failure $c: could not drop the role"
+  [ "$c" != closed-db ] || psql_db <<<'ALTER DATABASE postgres ALLOW_CONNECTIONS true;' || fail "failure $c: could not open the postgres database again"
+  [ "$c" != repl-slot ] || psql_db <<<"SELECT pg_drop_replication_slot('pgup_slot'); DROP SUBSCRIPTION pgup_sub;" >/dev/null ||
+    fail "failure $c: could not drop the replication slot and the subscription"
   [ "$c" != template-db ] || psql_db <<<'ALTER DATABASE pgup_forms IS_TEMPLATE false; DROP DATABASE pgup_forms;' ||
     fail "failure $c: could not drop the template database"
   [ "$c" != late-write ] || psql_db <<<'ALTER SYSTEM RESET autovacuum_naptime; SELECT pg_reload_conf();' >/dev/null ||

@@ -228,7 +228,9 @@ runs:
         fi
         # The upgrade harness runs scripts/pg-upgrade.sh against the built image
         # inside stacks made from docker-compose.yml, so it has to see a change
-        # to either script, to the compose file, to the image's
+        # to either script, to the compose file, to .env.example (its
+        # POSTGRES_MAJOR line is what gives a new install PostgreSQL 18, and
+        # the harness refuses to start without it), to the image's
         # build inputs, to the startup guard (cmd/server, internal/db,
         # internal/admin, and the override's flag in internal/config), to the
         # backup code the script's dumps go through, to the server version the
@@ -236,7 +238,7 @@ runs:
         # driver and toolchain in the image), or to the job that runs it.
         # Same test-file filter as the image surface: a test-only change ships
         # nothing the harness exercises.
-        if grep -qE '^(cmd/server/|internal/(db|admin|config)/|internal/api/backup[^/]*\.go$|internal/api/system\.go$|go\.(mod|sum)$|Dockerfile$|\.dockerignore$|docker-entrypoint\.sh$|docker-compose\.yml$|scripts/pg-upgrade\.sh$|scripts/ci/test-pg-upgrade\.sh$|\.github/workflows/ci\.yml$)' <<< "$src"; then
+        if grep -qE '^(cmd/server/|internal/(db|admin|config)/|internal/api/backup[^/]*\.go$|internal/api/system\.go$|go\.(mod|sum)$|Dockerfile$|\.dockerignore$|docker-entrypoint\.sh$|docker-compose\.yml$|\.env\.example$|scripts/pg-upgrade\.sh$|scripts/ci/test-pg-upgrade\.sh$|\.github/workflows/ci\.yml$)' <<< "$src"; then
           pgupgrade=true
         else
           pgupgrade=false

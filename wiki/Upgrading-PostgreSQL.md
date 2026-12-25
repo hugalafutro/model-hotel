@@ -184,7 +184,7 @@ server of your own (`DATABASE_URL`), this page does not apply.
   `docker run ...` command for that too.
 - **The same compose settings as the running stack.** If you start the stack with
   `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` or `COMPOSE_PROFILES` set in your shell, run the
-  script with the same values. Every command it prints then starts with them, as in
+  script with the same values. Every compose command it prints then carries them, as in
   `env COMPOSE_FILE=docker-compose.yml:extra.yml docker compose up -d`, so the command also
   works later, in a terminal where the variable is not set. This page writes the short form,
   `docker compose ...`. The script does not know about a `-p` or `-f` option you type by
@@ -442,8 +442,8 @@ Settings changed inside PostgreSQL itself (ALTER SYSTEM, ALTER DATABASE ... SET,
 ... SET, or edits of postgresql.conf or pg_hba.conf in the data folder) are not carried
 over: the 18 database starts with its defaults. The old files are in <your folder>/.data/pgdata-pg16.
 
-To go back to PostgreSQL 16, run this from <your folder>:
-    scripts/pg-upgrade.sh --rollback
+To go back to PostgreSQL 16, run:
+    cd <your folder> && scripts/pg-upgrade.sh --rollback
 ```
 
 If you changed settings on the old server with `ALTER SYSTEM`, one more line names them:
@@ -508,12 +508,13 @@ STOPPED at Step 9: Another program is connected to the database server (psql fro
   Stop that program (anything other than the Model Hotel app that uses this database server), then run this script again.
 
 Your PostgreSQL 16 data in .data/pgdata was not changed. To bring the deployment back:
-    cd <your folder>
-    docker compose up -d
+    cd <your folder> && docker compose up -d
 ```
 
 Run the commands it printed to start the app again on PostgreSQL 16, fix what it named, and
-run the script again later. If the run got as far as step 12, it also prints a command to
+run the script again later. Each printed command goes to your install folder by itself
+(`cd <your folder> && ...`), so it does the same from any folder and in a terminal you open
+later. Run them one by one, in the order printed, and stop at the first that fails. If the run got as far as step 12, it also prints a command to
 delete the unfinished `.data/pgdata-18.new` folder; run that too, or the next run refuses.
 
 If it also prints `Could not delete the unfinished dump .data/backups/....partial; delete it by
@@ -562,6 +563,17 @@ Common stops before the swap:
   database "postgres" on this server holds tables or other objects of yours`: the script moves
   only the Model Hotel database, so anything else on the server would be left behind. Move it
   elsewhere first, or use Route 2 and back up the other database yourself as well.
+- **Step 9, a default database is closed.** `A default database of this server does not accept
+  connections (postgres)`: someone ran `ALTER DATABASE ... ALLOW_CONNECTIONS false` on
+  `postgres` or `template1`. The script looks into both for things of yours, and it cannot
+  look into a closed one. Open it again (`ALTER DATABASE postgres ALLOW_CONNECTIONS true`) and
+  run the script again. PostgreSQL 18 starts with both open: close it there again if you want.
+- **Step 9, replication.** `This server takes part in replication (...)`: a standby server, or
+  a tool that reads this server's changes, is attached through a replication slot or a
+  replication connection, or a subscription feeds this server from another one. The
+  PostgreSQL 18 database is a new one, so none of that would follow. Remove the standby, the
+  tool or the subscription, drop its slot (`SELECT pg_drop_replication_slot('<name>')`), and
+  set it up again on PostgreSQL 18 after the upgrade.
 - **Step 9, other roles.** `The server has other roles (...)`: someone created database roles
   on this server besides the one Model Hotel uses. The script does not carry roles over. Use
   Route 2 and read its note on extra roles first.
@@ -633,6 +645,11 @@ reporting tool, for example). The backup of step 2 holds the Model Hotel databas
 roles of the server. Create each of your roles again on PostgreSQL 18 before the restore in
 step 8, or the restore stops at the first right it has to grant to a role that is not there.
 
+**A standby server, a replication slot or a subscription.** Skip this note unless you set up
+replication from or to this database server. The PostgreSQL 18 database is a new one: a
+standby or a slot of the old server does not follow it, and a subscription comes back switched
+off. Remove it before step 1 and set it up again after step 10.
+
 **1. Stop the app.** The database keeps running.
 
 ```bash
@@ -641,6 +658,20 @@ docker compose ps
 ```
 
 `docker compose ps` lists `db` and not `app`.
+
+Then make sure that nothing else is connected to the database server. A reporting tool, a
+`psql` window or a second app that stays connected can change a row while the backup runs, and
+that change would be in neither the backup nor the new database:
+
+```bash
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1' <<'SQL'
+SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid();
+SQL
+```
+
+It prints `0`. It counts the sessions on every database of the server, not only on Model
+Hotel's. Any other number means a program is still connected: stop it, then run the check
+again. Do not go on while it prints anything but `0`.
 
 **2. Back up the PostgreSQL 16 database.** The backup and the other files this route makes go
 in a new folder inside `.data`, next to the rest of the install's data. Keeping them there
@@ -657,6 +688,20 @@ folders as root and make them yours:
 sudo mkdir -p .data/pg16-backup .data/pg16-backup-copy
 sudo chown "$(id -u)" .data/pg16-backup .data/pg16-backup-copy
 ```
+
+Note where PostgreSQL's transaction counter stands. Step 6 reads the counter again, to prove
+that nothing changed the database from here on:
+
+```bash
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1' > .data/pg16-backup/xid-before.txt <<'SQL'
+SELECT pg_snapshot_xmin(s) || ' ' || pg_snapshot_xmax(s) FROM pg_current_snapshot() s;
+SQL
+cat .data/pg16-backup/xid-before.txt
+```
+
+It prints the same number twice, for example `733 733`. Two different numbers mean a change is
+still in progress (PostgreSQL's own background maintenance, most likely): wait a few seconds
+and run both commands again.
 
 Then make the backup:
 
@@ -718,13 +763,35 @@ must not show `pgdata-pg16`. If it does, an earlier upgrade left it there. Renam
 (`mv -T .data/pgdata-pg16 .data/pgdata-pg16-old`), or remove it if you no longer need it (see
 step 11). If `mv` says `Directory not empty`, that name is taken: pick another.
 
+Run the check of step 1 once more (the `SELECT count(*) FROM pg_stat_activity ...` command):
+it must still print `0`. Then stop the database:
+
 ```bash
 docker compose stop db
 docker compose ps
 ```
 
 `docker compose ps` must list neither `db` nor `app`. If it still lists one, the stop did not
-work: do not go on, a folder must never move under a running database. Then:
+work: do not go on, a folder must never move under a running database.
+
+Now prove that the backup is current. Read the transaction counter of the stopped database
+and compare it with the one from step 2:
+
+```bash
+docker compose run --rm --no-deps -T --entrypoint pg_controldata db | grep -E 'cluster state|NextXID'
+cat .data/pg16-backup/xid-before.txt
+```
+
+The first line must end in `shut down`. The second ends in a number after a colon, such as
+`0:733`: that number must be the one `xid-before.txt` holds. Then nothing wrote to the
+database between step 2 and the stop, so the backup holds everything. If the number is
+higher, something did write (PostgreSQL's background maintenance, or a program you did not
+stop) and the backup may lack that change: start the database again with
+`docker compose up -d db`, wait a minute, and repeat from the transaction counter in step 2.
+If the first line does not end in `shut down`, the database did not stop cleanly: start it
+again the same way, and stop it once more.
+
+Then set the folder aside:
 
 ```bash
 mv -T .data/pgdata .data/pgdata-pg16
@@ -810,6 +877,10 @@ diff .data/pg16-backup/counts-16.txt .data/pg16-backup/counts-18.txt && echo COU
 It prints `COUNTS MATCH`. If it prints differences instead, do not start the app: go back as
 described in [Going back to PostgreSQL 16](#going-back-to-postgresql-16).
 
+Matching counts show that every table and every row arrived. They cannot show a row that
+changed while the backup ran, with the count staying the same. The checks in steps 1, 2 and 6
+rule that out: nothing else was connected, and the transaction counter did not move.
+
 **10. Start the app.**
 
 ```bash
@@ -849,7 +920,9 @@ Some compose files keep the database in a Docker named volume (a line such as
 keeps the old one as your way back. The script does not handle this case; do it by hand:
 
 1. Follow [Route 2](#route-2-by-hand) steps 1 to 5.
-2. Stop the database: `docker compose stop db`.
+2. Stop the database as in step 6 of Route 2, with its check before the stop (nothing is
+   connected) and its check after it (the transaction counter did not move). Leave out the
+   `mv`.
 3. In `docker-compose.yml`, point `db` at a new volume. For example, if the old volume is
    called `pgdata`:
 
@@ -977,6 +1050,12 @@ What to do:
 
 A compose file from before this change does not pass `ALLOW_EMPTY_DATABASE` to the app. Add
 the line shown in [Route 3](#route-3-dashboard-only) to the `app` service first.
+
+A second message, `startup: database migration refused` with
+`the schema_migrations table in this database is not Model Hotel's`, means the database is not
+empty, but it belongs to something else: its list of applied schema changes holds none of
+Model Hotel's. The app changed nothing in it. `DATABASE_URL` or `POSTGRES_DB` names the wrong
+database: point it at Model Hotel's own.
 
 ---
 

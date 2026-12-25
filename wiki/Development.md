@@ -592,7 +592,8 @@ secrets and an override that gives the app the image under test (no build, no pu
 project is `mh-pgup-<scenario>-<pid>`, so it never touches another stack. Most scenarios give the
 script that name through `.env`; three give it, and a second compose file, through
 `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` in the shell. Every command the script prints is run
-again without those variables, so a printed command that lost its project fails the test. The
+again without those variables and from another folder, which has a `.env` of its own. A printed
+command that lost its project, or that acts on the folder it is pasted in, fails the test. The
 stack starts on PostgreSQL 16 with recognisable rows; the scenario then runs the script and checks the running app
 and the folders on disk. Faults come from outside: a `docker` or `df` wrapper first on `PATH`, a
 signal, a killed container, folders made in advance.
@@ -635,7 +636,7 @@ as the `Workflow Lint` job.
 In CI, the harness is the last step of the `Docker Build` job, against the image that job built.
 It runs whenever the build succeeded (even after the smoke test or the vulnerability scan failed)
 and the `pgupgrade` surface of `.github/actions/changed-surfaces` matched: the upgrade script or
-its harness, `docker-compose.yml`, the image's build files, `go.mod`/`go.sum`,
+its harness, `docker-compose.yml`, `.env.example`, the image's build files, `go.mod`/`go.sum`,
 `cmd/server/`, `internal/db`, `internal/admin`, `internal/config`, the backup files and
 `internal/api/system.go` in `internal/api`, or `ci.yml` itself. The step has a 45-minute timeout. When it fails, the logs of every
 scenario are uploaded as the `pg-upgrade-test-logs` artifact of the run.
