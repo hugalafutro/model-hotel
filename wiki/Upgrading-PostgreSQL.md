@@ -588,6 +588,10 @@ Common stops before the swap:
   PostgreSQL 18 database is a new one, so none of that would follow. Remove the standby, the
   tool or the subscription, drop its slot (`SELECT pg_drop_replication_slot('<name>')`), and
   set it up again on PostgreSQL 18 after the upgrade.
+- **Step 10, a replication slot appeared.** `A replication slot was created on the 16
+  database while this script dumped it`: the same as above, but the slot was made during the
+  dump, after the checks. Start the deployment again with the printed commands, drop the slot,
+  and run the script again.
 - **Step 9, other roles.** `The server has other roles (...)`: someone created database roles
   on this server besides the one Model Hotel uses. The script does not carry roles over. Use
   Route 2 and read its note on extra roles first.
@@ -623,6 +627,12 @@ PostgreSQL 16 data instead`. Pick one and run its commands as printed.
 If the check at step 17 failed, the text says the data `did NOT pass the check`, that the app
 was not started, and `Do not start it on this data before you know why.` It then lists the
 way back to the 16 data first.
+
+If the script says `POSTGRES_MAJOR=18 is set in .env, but the change could not be written to
+disk`, the folders are swapped and `.env` names 18, but the host could not confirm that the
+`.env` change is safe on disk. After a power loss the old `.env` could come back, and
+PostgreSQL 16 would then be started on the 18 data. Check that the disk is healthy, then use
+the printed commands to go on with 18 or to go back to 16.
 
 If the swap itself was cut off, `.data/pgdata` may be missing: the script says `The swap
 stopped half way: .data/pgdata is missing.` and offers both folders, each with its

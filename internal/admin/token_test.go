@@ -870,6 +870,22 @@ func TestWriteTokenFileAtomic_FailureRemovesTempFile(t *testing.T) {
 	}
 }
 
+// The folder sync that makes the admin-token rename durable reports what the
+// kernel answers: nothing for a folder on a real file system, the open error for
+// a folder that is not there, and the fsync error where the file system has no
+// fsync for folders (/proc answers EINVAL).
+func TestSyncDir(t *testing.T) {
+	if err := syncDir(t.TempDir()); err != nil {
+		t.Errorf("syncDir on a temp folder = %v, want nil", err)
+	}
+	if err := syncDir(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("syncDir on a missing folder = %v, want fs.ErrNotExist", err)
+	}
+	if err := syncDir("/proc"); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("syncDir on /proc = %v, want EINVAL", err)
+	}
+}
+
 // TestTokenFileExists covers the startup guard's signal: any admin-token entry
 // counts as a previous start (also an empty file or a dangling symbolic link),
 // a missing one does not, and a status error other than "does not exist" is

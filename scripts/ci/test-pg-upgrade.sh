@@ -51,7 +51,7 @@ SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap start
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar sidecar-parent no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked locked-data no-terminal)
-FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db default-db-late closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db default-db-late closed-db template-db repl-slot repl-slot-late extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -124,10 +124,16 @@ mkdir "$ELSEWHERE"
 printf 'POSTGRES_MAJOR=17\n' >"$ELSEWHERE/.env"
 # What a new install gets: the .env template selects PostgreSQL 18, the compose file alone
 # still means 16 (an existing install has no POSTGRES_MAJOR line).
-grep -qx 'POSTGRES_MAJOR=18' "$REPO/.env.example" ||
-  { echo "::error::.env.example does not set POSTGRES_MAJOR=18: a new install would not get PostgreSQL 18"; exit 2; }
-grep -q 'image: postgres:\${POSTGRES_MAJOR:-16}-alpine' "$REPO/docker-compose.yml" ||
-  { echo "::error::docker-compose.yml does not default the db image to PostgreSQL 16: an existing install would change version by itself"; exit 2; }
+# Read from what compose makes of the files, not from their text: a later line in the
+# template or a commented image line would pass a text search.
+db_image() { # ENV_FILE: the db image compose would run with that .env
+  env -u POSTGRES_MAJOR -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME MASTER_KEY=x POSTGRES_PASSWORD=x \
+    docker compose -f "$REPO/docker-compose.yml" --env-file "$1" config --format json | jq -r .services.db.image
+}
+[ "$(db_image "$REPO/.env.example")" = postgres:18-alpine ] ||
+  { echo "::error::with .env.example the db image is not postgres:18-alpine: a new install would not get PostgreSQL 18"; exit 2; }
+[ "$(db_image /dev/null)" = postgres:16-alpine ] ||
+  { echo "::error::without POSTGRES_MAJOR the db image is not postgres:16-alpine: an existing install would change version by itself"; exit 2; }
 
 # note_volumes [PROJECT FOLDER]: adds the Docker volumes of the project's containers
 # to FOLDER/work/volumes. The 18 image declares VOLUME /var/lib/postgresql, so each
@@ -1712,6 +1718,23 @@ EOF
     live_ident >"$FX/work/f-$c.0"
     : >"$FX/work/fired"
     pgup fail-repl-slot --yes ;;
+  repl-slot-late)
+    # A replication slot made while the dump runs, by a session that is gone before the
+    # script looks for other clients. Making a slot takes no transaction ID, so the counter
+    # does not show it: the script must look into the stopped folder.
+    ere='STOPPED at Step 10: A replication slot was created on the 16 database while this script dumped it'
+    live_ident >"$FX/work/f-$c.0"
+    docker_shim <<'EOF'
+case " $* " in
+*" exec -T db sh -c exec pg_dump "*)
+  if [ ! -e "$MARK" ]; then
+    "$real" compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+      <<<"SELECT pg_create_physical_replication_slot('pgup_slot');" >/dev/null || exit 98
+    : >"$MARK"
+  fi ;;
+esac
+EOF
+    pgup fail-repl-slot-late --yes ;;
   template-db)
     # A database of the operator's that is marked as a template. The list of other
     # databases must not skip it: the dump does not carry it.
@@ -1861,6 +1884,8 @@ SH
   [ "$c" != swap ] || rw_sh <<<'rmdir /d/pgdata-pg16'
   [ "$c" != extra-role ] || psql_db <<<'DROP ROLE pgup_reader;' || fail "failure $c: could not drop the role"
   [ "$c" != closed-db ] || psql_db <<<'ALTER DATABASE postgres ALLOW_CONNECTIONS true;' || fail "failure $c: could not open the postgres database again"
+  [ "$c" != repl-slot-late ] || psql_db <<<"SELECT pg_drop_replication_slot('pgup_slot');" >/dev/null ||
+    fail "failure $c: could not drop the replication slot"
   [ "$c" != repl-slot ] || psql_db <<<"SELECT pg_drop_replication_slot('pgup_slot'); DROP SUBSCRIPTION pgup_sub;" >/dev/null ||
     fail "failure $c: could not drop the replication slot and the subscription"
   [ "$c" != template-db ] || psql_db <<<'ALTER DATABASE pgup_forms IS_TEMPLATE false; DROP DATABASE pgup_forms;' ||
@@ -2040,11 +2065,56 @@ EOF
   out_has '^First: [.]data/pgdata-pg18-rolledback' "upgrade with a change after the swap (the delete step)"
   [ "$(app_running)" = false ] || fail "upgrade with a change after the swap: the app was started"
   env_check 18 loose
+  # The printed way back with a second rename that fails (a mv in the helper container that
+  # refuses the 16 folder): the first rename is put back, so .data/pgdata is still there
+  # and the same commands work on the next try.
+  dir_facts
+  i=${INO[pgdata]}
+  printf '#!/bin/sh\n[ "$2" != pgdata-pg16 ] || { echo "mv: injected failure" >&2; exit 1; }\nexec /bin/mv "$@"\n' >"$FX/work/mv"
+  chmod 755 "$FX/work/mv"
+  docker_shim <<'EOF'
+case " $* " in
+*"mv -T pgdata-pg16 pgdata"*)
+  : >"$MARK"
+  shift
+  exec "$real" run -v "${DATA%/.data}/work/mv:/usr/local/bin/mv:ro" "$@" ;;
+esac
+EOF
+  PGUP_ENV=()
+  PATH=$FX/shim:$PATH paste_printed < <(printed_block "$OUT" 'To go back to the PostgreSQL 16 data [(][.]data/pgdata-pg16[)]' para) >"$SC_DIR/back-fail.out" 2>&1
+  sed 's/^/    /' "$SC_DIR/back-fail.out"
+  [ -e "$FX/shim/fired" ] || fail "the way back with a failing rename: the rename never ran through the shim"
+  rm -rf "$FX/shim"
+  grep -q 'Nothing was moved: [.]data/pgdata-pg16 could not be renamed' "$SC_DIR/back-fail.out" || fail "a way back whose second rename failed did not say so"
+  dir_facts
+  [ "${INO[pgdata]}" = "$i" ] || fail "a way back whose second rename failed left .data/pgdata missing or replaced"
+  [ "${INO[pgdata-pg16]}" = "$PRE_INO16" ] || fail "a way back whose second rename failed touched .data/pgdata-pg16"
+  [ -z "$(docker compose ps -q --status running)" ] || fail "a way back whose second rename failed started the deployment"
   printed_block "$OUT" 'To go back to the PostgreSQL 16 data [(][.]data/pgdata-pg16[)]' para | run_printed
   assert_on 16 16 loose
   dir_facts
   [ "${INO[pgdata]}" = "$PRE_INO16" ] || fail "the way back did not bring back the 16 folder"
   [ "${VER[pgdata-pg18-rolledback]}" = 18 ] || fail "the way back did not park the 18 data as .data/pgdata-pg18-rolledback"
+  # The .env change cannot be written to disk (sync fails): after a power loss the old .env
+  # could come back and start 16 on the 18 folder, so the run stops and says so.
+  pre_upgrade
+  shim_reset
+  printf '#!/usr/bin/env bash\ncase "$*" in\n"-- .") : >%q; exit 1 ;;\n"") [ ! -e %q ] || exit 1 ;;\nesac\nexec %q "$@"\n' \
+    "$FX/shim/fired" "$FX/shim/fired" "$(command -v sync)" >"$FX/shim/sync"
+  chmod 755 "$FX/shim/sync"
+  PGUP_ENV=("PATH=$FX/shim:$PATH")
+  pgup env-sync --yes
+  PGUP_ENV=()
+  [ -e "$FX/shim/fired" ] || fail "env-sync: the sync of the .env change never ran through the shim"
+  rm -rf "$FX/shim"
+  expect_rc 3 "a .env change that cannot be written to disk"
+  out_has 'POSTGRES_MAJOR=18 is set in [.]env, but the change could not be written to disk' "a .env change that cannot be written to disk"
+  [ "$(app_running)" = false ] || fail "a .env change that cannot be written to disk: the app is running"
+  env_check 18 loose
+  printed_block "$OUT" 'To go back to the PostgreSQL 16 data instead' para | run_printed
+  assert_on 16 16 loose
+  dir_facts
+  [ "${INO[pgdata]}" = "$PRE_INO16" ] || fail "the way back after the .env stop did not bring back the 16 folder"
   # 3. The helper that renames the folders does both renames and then ends with a status
   # other than 0, as when it is killed before its sync. The run stops before PostgreSQL 18
   # starts, and the printed way on works.
@@ -2146,6 +2216,16 @@ sc_half_swap() {
   rw_sh <<<'rmdir /d/pgdata'
   grep -q 'Nothing was moved: [.]data/pgdata is in the way' "$SC_DIR/blocked-paste.out" || fail "a folder command that refused did not say what is in the way"
   [ -z "$(docker compose ps -q)" ] || fail "a paste with a folder in the way started the deployment"
+  # The same paste with a database folder of the other version in the way: the .env line
+  # refuses, and the start line must not start PostgreSQL 16 on it.
+  rw_sh <<<'mkdir /d/pgdata; echo 18 >/d/pgdata/PG_VERSION'
+  i=$(docker compose ps -aq db | xargs -r docker inspect -f '{{.State.StartedAt}}')
+  paste_printed < <(printed_block "$OUT" '^- [.]data/pgdata-pg16 [(]') >"$SC_DIR/other-major-paste.out" 2>&1
+  sed 's/^/    /' "$SC_DIR/other-major-paste.out"
+  grep -q '[.]env not changed: [.]data/pgdata is not PostgreSQL 16' "$SC_DIR/other-major-paste.out" || fail "the .env line did not refuse a folder of the other version"
+  [ "$(docker compose ps -aq db | xargs -r docker inspect -f '{{.State.StartedAt}}')" = "$i" ] ||
+    fail "a start line pasted after a refused .env line started the database"
+  rw_sh <<<'rm /d/pgdata/PG_VERSION; rmdir /d/pgdata'
   printed_block "$OUT" '^- [.]data/pgdata-pg16 [(]' | run_printed
   assert_on 16 16 loose
   [ "${INO[pgdata]}" = "$PRE_INO16" ] || fail "the put-back commands did not bring back the original 16 folder"

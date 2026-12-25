@@ -135,7 +135,23 @@ func writeTokenFileAtomic(path string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return nil
+	return syncDir(filepath.Dir(path))
+}
+
+// syncDir writes a folder's entries to disk. A rename is durable only after
+// this: without it a power loss can take the new admin-token file away again,
+// and the file is what tells a used install from a new one at startup.
+func syncDir(dir string) error {
+	//nolint:gosec // dir is built from dataDir, not user input
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		_ = d.Close()
+		return err
+	}
+	return d.Close()
 }
 
 // isSHA256Hex reports whether s is a SHA-256 digest in the form this package

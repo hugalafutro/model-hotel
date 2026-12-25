@@ -178,11 +178,11 @@ need() { printf '%s' "$1 || { echo \"Nothing was moved: $2\"; exit 1; }; "; }
 free() { need "[ ! -e $1 ] && [ ! -L $1 ]" ".data/$1 is in the way."; }
 holds() { need "[ \"\$(cat $1/PG_VERSION 2>/dev/null)\" = $2 ]" ".data/$1 does not hold a PostgreSQL $2 database${3-}."; }
 # mv_cmd FOLDER MAJOR: FOLDER becomes .data/pgdata, only if .data/pgdata is missing.
-mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; $(free pgdata)$(holds "$1" "$2")$(live_check "$1")mv -T $1 pgdata'"; }
+mv_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; $(free pgdata)$(holds "$1" "$2")$(live_check "$1")mv -T $1 pgdata; sync'"; }
 # back_cmd KEEP MAJOR PARK LIVE: KEEP becomes .data/pgdata again; the current one, which must
 # be PostgreSQL LIVE, is parked as PARK. The check on LIVE refuses commands kept from an
 # earlier round trip: by then .data/pgdata is the other version, and another database.
-back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; $(holds "$1" "$2")$(free "$3")$(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then $(need '[ ! -L pgdata ]' '.data/pgdata is a link.')$(holds pgdata "$4" ", so these commands are from an earlier run")mv -T pgdata $3; fi; test ! -e pgdata; mv -T $1 pgdata'"; }
+back_cmd() { printf '%s' "$RUNQ sh -ec 'cd /d; $(holds "$1" "$2")$(free "$3")$(live_check pgdata "$1")if [ -e pgdata ] || [ -L pgdata ]; then $(need '[ ! -L pgdata ]' '.data/pgdata is a link.')$(holds pgdata "$4" ", so these commands are from an earlier run")mv -T pgdata $3; fi; test ! -e pgdata; mv -T $1 pgdata || { [ ! -e $3 ] || mv -T $3 pgdata; echo \"Nothing was moved: .data/$1 could not be renamed (message above).\"; exit 1; }; sync'"; }
 LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VERSION\" 2>&1)\"; done'"
 # major_cmd MAJOR: set POSTGRES_MAJOR=MAJOR in .env, only when .data/pgdata holds that major.
 # The commands are pasted line by line, so a folder command that refused does not stop the
@@ -191,10 +191,12 @@ LSDIRS="$RUNQ sh -c 'cd /d; for d in pgdata*; do echo \"\$d: \$(cat \"\$d/PG_VER
 # text inside holds no $, backslash escape or backtick that those shells would change). It
 # goes to the project folder itself, as dcr does: the .env it changes is the one there.
 major_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test \"\$(cat /d/pgdata/PG_VERSION)\" = $1 || { echo \".env not changed: .data/pgdata is not PostgreSQL $1\"; exit 1; }' && sh -c \"if grep -Eq '$ENV_RE' .env; then sed -i -E 's/$ENV_RE.*/POSTGRES_MAJOR=$1/' .env; else printf '\\nPOSTGRES_MAJOR=$1\\n' >> .env; fi\""; }
-# up_cmd: start the deployment, only when .data/pgdata holds a database. After a folder command
+# up_cmd MAJOR: set POSTGRES_MAJOR=MAJOR in .env (as major_cmd does) and start the deployment,
+# in one line: pasted line by line, a start must not follow a .env change that failed, or the
+# other PostgreSQL version would be started on the folder. Only when .data/pgdata holds a database. After a folder command
 # that refused with .data/pgdata missing, a bare "up -d" would let the image set up a new, empty
 # database there.
-up_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test -s /d/pgdata/PG_VERSION || { echo \"Not started: .data/pgdata holds no database\"; exit 1; }' && $DCQ up -d"; }
+up_cmd() { printf '%s' "cd $QROOT && $RUNQ sh -c 'test -s /d/pgdata/PG_VERSION || { echo \"Not started: .data/pgdata holds no database\"; exit 1; }' && $(major_cmd "$1") && $DCQ up -d"; }
 
 # fsin NAME USER SCRIPT [ARGS...]: sh in a one-off container named <project>-pgup-NAME, with
 # ./.data at /d and this script's stdin attached. Needed because ./.data/pgdata belongs to
@@ -417,16 +419,16 @@ folder_menu() {
 		v=${HAS[$n]-}
 		if [[ $v != 16 && $v != 18 ]]; then continue; fi
 		printf '\n%s\n' "- .data/$n ($(describe "$n")):"
-		cmd "$(mv_cmd "$n" "$v")" "$(major_cmd "$v")" "$(up_cmd)"
+		cmd "$(mv_cmd "$n" "$v")" "$(up_cmd "$v")"
 	done
 }
 # pair_menu: the same for the two folders of this run, written before the swap.
 pair_menu() {
 	printf '%s\n' "If .data/pgdata is missing, the swap was cut off half way. Nothing is lost. Either go" \
 		"back to the PostgreSQL $S data (.data/$KEEP, $(describe "$KEEP")):"
-	cmd "$(mv_cmd "$KEEP" "$S")" "$(major_cmd "$S")" "$(up_cmd)"
+	cmd "$(mv_cmd "$KEEP" "$S")" "$(up_cmd "$S")"
 	printf '%s\n' "or go forward with the PostgreSQL $T data (.data/$NEWDIR, $(describe "$NEWDIR")):"
-	cmd "$(mv_cmd "$NEWDIR" "$T")" "$(major_cmd "$T")" "$(up_cmd)"
+	cmd "$(mv_cmd "$NEWDIR" "$T")" "$(up_cmd "$T")"
 }
 
 # back_cmds: after the swap, the exact commands back to the data this run replaced.
@@ -442,7 +444,7 @@ back_cmds() {
 		cmd "$RUNQ rm -rf /d/$PARK"
 		printf '%s\n' "Then:"
 	fi
-	cmd "$(dcr stop -t 300 app db)" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(major_cmd "$S")" "$(up_cmd)"
+	cmd "$(dcr stop -t 300 app db)" "$(back_cmd "$KEEP" "$S" "$PARK" "$T")" "$(up_cmd "$S")"
 	if [[ $MODE == upgrade ]]; then
 		printf '%s\n' "Lost by going back: everything written on 18 since the upgrade (request logs, usage" \
 			"and spend, audit rows, app logs, passkeys enrolled, config changes on a standalone" \
@@ -501,13 +503,13 @@ way_back() {
 		if [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((VER_READ)) && [[ $VER == "$S" ]]; then
 			printf '%s\n' "Your configuration selects another PostgreSQL version, but the data is $S, so the" \
 				"database cannot start that way. To run on $S:"
-			cmd "$(major_cmd "$S")" "$(up_cmd)"
+			cmd "$(up_cmd "$S")"
 		elif [[ -n $CFG_MAJ && $CFG_MAJ != "$S" ]] && ((!VER_READ)); then
 			printf '%s\n' "Your configuration selects a PostgreSQL version other than $S. If the database" \
 				"does not start, see which version the data is:"
 			cmd "$RUNQ cat /d/pgdata/PG_VERSION"
 			printf '%s\n' "Only if that prints $S, run on $S:"
-			cmd "$(major_cmd "$S")" "$(up_cmd)"
+			cmd "$(up_cmd "$S")"
 		fi
 		;;
 	stopped)
@@ -889,7 +891,8 @@ set_env() {
 	TMPENV=''
 	STAGE=envset
 	PIN=''
-	sync -- . || sync || true
+	sync -- . || sync || die "POSTGRES_MAJOR=$T is set in .env, but the change could not be written to disk: after a power loss the old .env could come back, and PostgreSQL $S would then be started on the PostgreSQL $T data." \
+		"Check that the disk is healthy, then go on or go back with the commands below."
 	local want=J$T
 	[[ $(docker compose config --format json) == "${!want}" ]] ||
 		die "After the change, docker compose reads a different configuration than expected (did something else edit .env?)."
@@ -1050,6 +1053,11 @@ dump_and_stop() {
 		[[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]] || die "PostgreSQL 16 did not shut down cleanly." "See why: $DCQ logs db"
 		controldata pgdata || die "Could not read the state of the stopped 16 database with pg_controldata (message above)."
 		[[ $CSTATE == 'shut down' ]] || die "PostgreSQL 16 did not shut down cleanly (state: $CSTATE)." "See why: $DCQ logs db"
+		# A replication slot that a short session made after the checks takes no transaction
+		# ID, so the counter below does not show it. A slot is a folder in pg_replslot.
+		fs check 0:0 '[ -z "$(ls -A /d/pgdata/pg_replslot)" ]' ||
+			die "A replication slot was created on the 16 database while this script dumped it. It would not follow to the new 18 database." \
+				"Start the deployment again with the commands below, drop the slot (SELECT pg_drop_replication_slot('NAME');) or move its reader to another server, then run this script again."
 		if [[ $NEXTXID == "$xmax" ]]; then return 0; fi
 		fs files 1000:1000 'rm -f "/d/backups/$1"' "$PARTIAL" || die "Could not delete the outdated dump .data/backups/$PARTIAL."
 		PARTIAL=''
