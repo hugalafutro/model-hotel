@@ -51,7 +51,7 @@ SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap start
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar sidecar-parent no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file locked locked-data no-terminal)
-FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db default-db-late closed-db template-db repl-slot extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -1624,6 +1624,22 @@ EOF
     live_ident >"$FX/work/f-$c.0"
     : >"$FX/work/fired"
     pgup fail-default-db --yes ;;
+  default-db-late)
+    # The same table, made by a short-lived client while the first dump runs. The transaction
+    # counter shows a change, so the script dumps again: that second try must look into the
+    # default databases again, or the upgrade ends well with the table left behind.
+    ere='STOPPED at Step 10: The default database "postgres" on this server holds tables or other objects of yours'
+    docker_shim <<'EOF'
+case " $* " in
+*" exec -T db sh -c exec pg_dump "*)
+  if [ ! -e "$MARK" ]; then
+    "$real" compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' \
+      <<<"CREATE TABLE pgup_operator_notes (note text); INSERT INTO pgup_operator_notes VALUES ('kept');" || exit 98
+    : >"$MARK"
+  fi ;;
+esac
+EOF
+    pgup fail-default-db-late --yes ;;
   closed-db)
     # A default database that takes no connections: the script cannot look into it, so it
     # cannot know that nothing of the operator's is in there.
@@ -1763,7 +1779,8 @@ EOF
   rm -rf "$FX/shim"
   expect_rc 2 "failure $c"
   out_has "$ere" "failure $c"
-  if ! folder_ident pgdata | cmp -s - "$FX/work/f-$c.0"; then
+  # default-db-late: the injected client made a table during the run, so the files differ.
+  if [ "$c" != default-db-late ] && ! folder_ident pgdata | cmp -s - "$FX/work/f-$c.0"; then
     folder_ident pgdata | diff "$FX/work/f-$c.0" - | sed 's/^/    /' || true
     fail "failure $c: .data/pgdata is not the same 16 folder with the same files"
   fi
@@ -1796,7 +1813,7 @@ SH
     fail "failure $c: could not drop the template database"
   [ "$c" != late-write ] || psql_db <<<'ALTER SYSTEM RESET autovacuum_naptime; SELECT pg_reload_conf();' >/dev/null ||
     fail "failure $c: could not reset autovacuum_naptime"
-  [ "$c" != default-db ] ||
+  { [ "$c" != default-db ] && [ "$c" != default-db-late ]; } ||
     docker compose exec -T db sh -c 'exec psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<<'DROP TABLE pgup_operator_notes;' ||
     fail "failure $c: could not drop the table in the postgres database"
   dir_facts

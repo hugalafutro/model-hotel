@@ -948,6 +948,58 @@ no_other_clients() {
 	die "Another program is connected to the database server ($who). A change it makes during the upgrade could be lost." \
 		"Stop that program (anything other than the Model Hotel app that uses this database server), then run this script again."
 }
+# cluster_checks: what the dump does not carry (other databases, objects in a default database,
+# roles, replication) must not exist. Run in step 9, to refuse early, and again in every try of
+# dump_and_stop after its transaction counter is read: something put there before that reading
+# is found here, and anything later moves the counter. Sets DBSIZE.
+cluster_checks() {
+	local info major owner size others closed repl roles defaults d objs
+	info=$(psql_in db <<<"SELECT current_setting('server_version_num')::int / 10000, pg_get_userbyid(datdba) = current_user, pg_database_size(oid),
+		coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname NOT IN (current_database(), 'postgres', 'template0', 'template1')), ''),
+		coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname IN ('postgres', 'template1') AND datname <> current_database() AND NOT datallowconn), '')
+		FROM pg_database WHERE datname = current_database();") ||
+		die "Could not connect to PostgreSQL 16 as POSTGRES_USER (message above). The role may not exist." "The role named by POSTGRES_USER must exist and own POSTGRES_DB."
+	IFS='|' read -r major owner size others closed <<<"$info"
+	[[ $major == 16 ]] || die "The db server reports major version $major, not 16."
+	[[ $owner == t ]] || die "The role named by POSTGRES_USER does not own the database POSTGRES_DB." "Make it the owner (ALTER DATABASE ... OWNER TO ...), then run this script again."
+	[[ -z $others ]] || die "The server also holds other databases ($others). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
+	# A default database that takes no connections cannot be looked into below: whatever was put
+	# there before it was closed would be left behind. (template0 is closed as PostgreSQL ships
+	# it; it is looked into when someone opened it.)
+	[[ -z $closed ]] || die "A default database of this server does not accept connections ($closed), so this script cannot check that it holds nothing of yours." "Open it again (ALTER DATABASE ... ALLOW_CONNECTIONS true), then run this script again. Or follow the manual steps on the wiki page Upgrading PostgreSQL."
+	[[ $size =~ ^[0-9]+$ ]] || die "Could not read the database size."
+	# A standby server, or a tool that reads this server's changes, hangs on a replication slot
+	# or a replication connection, and a subscription feeds this server from another one. The 18
+	# database is a new one: no slot follows it, and a restored subscription stays switched off.
+	repl=$(psql_in db <<<"SELECT coalesce(string_agg(n, ', ' ORDER BY n), '') FROM (SELECT 'the slot ' || slot_name AS n FROM pg_replication_slots UNION ALL SELECT 'a connection from ' || coalesce(host(client_addr), 'inside the db container') FROM pg_stat_replication UNION ALL SELECT 'the subscription ' || subname FROM pg_subscription) r;") ||
+		die "Could not read the replication state of the server (message above)."
+	[[ -z $repl ]] || die "This server takes part in replication ($repl): a standby server or a tool reads its changes, or a subscription feeds it. The PostgreSQL 18 database is a new one, so that replication would stop without a word." "Remove the standby, the tool or the subscription and drop its replication slot first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
+	# The dump carries no roles. A role made by hand (object IDs from 16384 on) would be gone on
+	# 18, and a restore that grants something to it would fail.
+	roles=$(psql_in db <<<"SELECT coalesce(string_agg(rolname, ', ' ORDER BY rolname), '') FROM pg_roles WHERE oid >= 16384;") ||
+		die "Could not list the roles of the server (message above)."
+	[[ -z $roles ]] || die "The server has other roles ($roles). This script moves only the Model Hotel database, not roles, so their logins and rights would be lost." "Follow the manual steps on the wiki page Upgrading PostgreSQL, and read its note on extra roles first."
+	# The dump carries the Model Hotel database only. Tables or other objects that someone put
+	# into a default database would be left behind without a word. PostgreSQL's own objects have
+	# an object ID below 16384, so anything from there on in a system catalog of that database
+	# is the operator's (the schemas of temporary tables aside, which PostgreSQL keeps).
+	defaults=$(psql_in db <<<"SELECT datname FROM pg_database WHERE datname IN ('postgres', 'template0', 'template1') AND datname <> current_database() AND datallowconn ORDER BY 1;") ||
+		die "Could not list the default databases of the server (message above)."
+	for d in $defaults; do
+		objs=$(pg_in db sh -c 'exec psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$d" <<<"SELECT format('SELECT %L FROM pg_catalog.%I WHERE %s LIMIT 1', c.relname, c.relname, CASE c.relname
+			WHEN 'pg_largeobject_metadata' THEN 'true'
+			WHEN 'pg_class' THEN 'oid >= 16384 AND relpersistence <> ''t'''
+			WHEN 'pg_namespace' THEN 'oid >= 16384 AND nspname !~ ''^pg_(toast_)?temp_'''
+			WHEN 'pg_type' THEN 'oid >= 16384 AND typnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname ~ ''^pg_(toast_)?temp_'')'
+			ELSE 'oid >= 16384' END)
+		FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = 'oid' AND a.attnum > 0
+		WHERE c.relnamespace = 'pg_catalog'::regnamespace AND c.relkind = 'r' AND NOT c.relisshared ORDER BY 1
+	\gexec") ||
+			die "Could not look into the default database \"$d\" of the server (message above)." "The role named by POSTGRES_USER must be able to connect to it."
+		[[ -z $objs ]] || die "The default database \"$d\" on this server holds tables or other objects of yours (PostgreSQL lists them in ${objs//$'\n'/, }). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
+	done
+	DBSIZE=$size
+}
 # dump_and_stop: dumps the 16 database, reads BEFORE (its fingerprint) and stops the server,
 # with proof that nothing changed from just before the dump until the stop. The session
 # checks alone cannot give that: a program can connect and write right after them. Every
@@ -985,6 +1037,7 @@ dump_and_stop() {
 			fi
 			sleep 1
 		done
+		cluster_checks
 		DUMP_TIME=$(date -u +%s)
 		DUMP=backup_$(date -u -d "@$DUMP_TIME" +%Y%m%d_%H%M%S)_pre-pg18.dump
 		PARTIAL=$DUMP.partial
@@ -1558,50 +1611,8 @@ at "Step 9" "checking the database role, other databases, other sessions and the
 cid=$(dc ps -q db)
 [[ $cid =~ ^[0-9a-f]{12,}$ ]] || die "Could not find the one running db container."
 read_db_env "$cid"
-info=$(psql_in db <<<"SELECT current_setting('server_version_num')::int / 10000, pg_get_userbyid(datdba) = current_user, pg_database_size(oid),
-	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname NOT IN (current_database(), 'postgres', 'template0', 'template1')), ''),
-	coalesce((SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname IN ('postgres', 'template1') AND datname <> current_database() AND NOT datallowconn), '')
-	FROM pg_database WHERE datname = current_database();") ||
-	die "Could not connect to PostgreSQL 16 as POSTGRES_USER (message above). The role may not exist." "The role named by POSTGRES_USER must exist and own POSTGRES_DB."
-IFS='|' read -r major owner size others closed <<<"$info"
-[[ $major == 16 ]] || die "The db server reports major version $major, not 16."
-[[ $owner == t ]] || die "The role named by POSTGRES_USER does not own the database POSTGRES_DB." "Make it the owner (ALTER DATABASE ... OWNER TO ...), then run this script again."
-[[ -z $others ]] || die "The server also holds other databases ($others). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
-# A default database that takes no connections cannot be looked into below: whatever was put
-# there before it was closed would be left behind. (template0 is closed as PostgreSQL ships
-# it; it is looked into when someone opened it.)
-[[ -z $closed ]] || die "A default database of this server does not accept connections ($closed), so this script cannot check that it holds nothing of yours." "Open it again (ALTER DATABASE ... ALLOW_CONNECTIONS true), then run this script again. Or follow the manual steps on the wiki page Upgrading PostgreSQL."
-[[ $size =~ ^[0-9]+$ ]] || die "Could not read the database size."
-# A standby server, or a tool that reads this server's changes, hangs on a replication slot
-# or a replication connection, and a subscription feeds this server from another one. The 18
-# database is a new one: no slot follows it, and a restored subscription stays switched off.
-repl=$(psql_in db <<<"SELECT coalesce(string_agg(n, ', ' ORDER BY n), '') FROM (SELECT 'the slot ' || slot_name AS n FROM pg_replication_slots UNION ALL SELECT 'a connection from ' || coalesce(host(client_addr), 'inside the db container') FROM pg_stat_replication UNION ALL SELECT 'the subscription ' || subname FROM pg_subscription) r;") ||
-	die "Could not read the replication state of the server (message above)."
-[[ -z $repl ]] || die "This server takes part in replication ($repl): a standby server or a tool reads its changes, or a subscription feeds it. The PostgreSQL 18 database is a new one, so that replication would stop without a word." "Remove the standby, the tool or the subscription and drop its replication slot first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
-# The dump carries no roles. A role made by hand (object IDs from 16384 on) would be gone on
-# 18, and a restore that grants something to it would fail.
-roles=$(psql_in db <<<"SELECT coalesce(string_agg(rolname, ', ' ORDER BY rolname), '') FROM pg_roles WHERE oid >= 16384;") ||
-	die "Could not list the roles of the server (message above)."
-[[ -z $roles ]] || die "The server has other roles ($roles). This script moves only the Model Hotel database, not roles, so their logins and rights would be lost." "Follow the manual steps on the wiki page Upgrading PostgreSQL, and read its note on extra roles first."
-# The dump carries the Model Hotel database only. Tables or other objects that someone put
-# into a default database would be left behind without a word. PostgreSQL's own objects have
-# an object ID below 16384, so anything from there on in a system catalog of that database
-# is the operator's (the schemas of temporary tables aside, which PostgreSQL keeps).
-defaults=$(psql_in db <<<"SELECT datname FROM pg_database WHERE datname IN ('postgres', 'template0', 'template1') AND datname <> current_database() AND datallowconn ORDER BY 1;") ||
-	die "Could not list the default databases of the server (message above)."
-for d in $defaults; do
-	objs=$(pg_in db sh -c 'exec psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1"' sh "$d" <<<"SELECT format('SELECT %L FROM pg_catalog.%I WHERE %s LIMIT 1', c.relname, c.relname, CASE c.relname
-		WHEN 'pg_largeobject_metadata' THEN 'true'
-		WHEN 'pg_class' THEN 'oid >= 16384 AND relpersistence <> ''t'''
-		WHEN 'pg_namespace' THEN 'oid >= 16384 AND nspname !~ ''^pg_(toast_)?temp_'''
-		WHEN 'pg_type' THEN 'oid >= 16384 AND typnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname ~ ''^pg_(toast_)?temp_'')'
-		ELSE 'oid >= 16384' END)
-	FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attname = 'oid' AND a.attnum > 0
-	WHERE c.relnamespace = 'pg_catalog'::regnamespace AND c.relkind = 'r' AND NOT c.relisshared ORDER BY 1
-\gexec") ||
-		die "Could not look into the default database \"$d\" of the server (message above)." "The role named by POSTGRES_USER must be able to connect to it."
-	[[ -z $objs ]] || die "The default database \"$d\" on this server holds tables or other objects of yours (PostgreSQL lists them in ${objs//$'\n'/, }). This script moves only the Model Hotel database, so they would be left behind." "Move them elsewhere first, or follow the manual steps on the wiki page Upgrading PostgreSQL."
-done
+cluster_checks
+size=$DBSIZE
 # Settings made with ALTER SYSTEM live in the data folder, not in a dump: named at the end.
 ALTERED=$(psql_in db <<<"SELECT coalesce(string_agg(DISTINCT name, ', ' ORDER BY name), '') FROM pg_file_settings WHERE sourcefile LIKE '%/postgresql.auto.conf';" 2>/dev/null) || ALTERED=''
 no_other_clients

@@ -152,6 +152,19 @@ func TestMigrateRefusesForeignLedger(t *testing.T) {
 			`CREATE VIEW providers AS SELECT id FROM invoices`,
 			`INSERT INTO schema_migrations (name) VALUES ('001_init.sql')`,
 		}},
+		{"no ledger, a materialized view", []string{
+			`CREATE MATERIALIZED VIEW totals AS SELECT 1 AS n`,
+		}},
+		{"no ledger, a view", []string{
+			`CREATE VIEW totals AS SELECT 1 AS n`,
+		}},
+		{"no ledger, a sequence", []string{
+			`CREATE SEQUENCE invoice_numbers`,
+		}},
+		{"an empty ledger next to a sequence of another application", []string{
+			`CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE)`,
+			`CREATE SEQUENCE invoice_numbers`,
+		}},
 		{"a name column of another type", []string{
 			`CREATE TABLE schema_migrations (name integer PRIMARY KEY)`,
 			`INSERT INTO schema_migrations VALUES (1)`,
@@ -189,6 +202,29 @@ func TestMigrateRefusesForeignLedger(t *testing.T) {
 				t.Fatalf("the refused run wrote to the database: checksum column added = %v, models table built = %v", checksumAdded, tableBuilt)
 			}
 		})
+	}
+}
+
+// TestMigrateAcceptsOwnEmptyLedger checks the one empty ledger that is Model
+// Hotel's: the table and its own id sequence, left by a first migration that
+// failed, with nothing else in the schema.
+func TestMigrateAcceptsOwnEmptyLedger(t *testing.T) {
+	ctx := context.Background()
+	url, err := SetupTestDB("db_own_empty_ledger")
+	if err != nil {
+		t.Fatalf("failed to setup test DB: %v", err)
+	}
+	defer CleanupTestDB("db_own_empty_ledger")
+	d, err := Open(ctx, url, 2, 1)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer d.Close()
+	if _, err := d.Pool().Exec(ctx, `CREATE TABLE schema_migrations (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE, applied_at TIMESTAMPTZ DEFAULT now())`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate on the ledger of a failed first migration: %v", err)
 	}
 }
 

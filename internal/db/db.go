@@ -200,7 +200,8 @@ func (db *DB) Begin(ctx context.Context) (pgx.Tx, error) {
 // other applications use too. The name resolves through search_path, as the
 // runner's does.
 func (db *DB) checkLedger(ctx context.Context, names []string) error {
-	// alone: no other table in the schema the ledger is in, or would be created in.
+	// alone: no other table, view, materialized view, foreign table or sequence in the
+	// schema the ledger is in, or would be created in (the ledger's own id sequence aside).
 	// built: the providers table is an ordinary table next to the ledger and has the
 	// two key columns the first migration gives it; the bare name is one others use.
 	var hasLedger, hasName, alone, built bool
@@ -217,7 +218,12 @@ func (db *DB) checkLedger(ctx context.Context, names []string) error {
 			),
 			NOT EXISTS (
 				SELECT 1 FROM pg_class c, ns
-				WHERE c.relnamespace = ns.oid AND c.relkind IN ('r', 'p') AND c.relname <> 'schema_migrations'
+				WHERE c.relnamespace = ns.oid AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+					AND c.oid IS DISTINCT FROM (SELECT oid FROM l)
+					AND NOT EXISTS (
+						SELECT 1 FROM pg_depend d
+						WHERE d.objid = c.oid AND d.refobjid = (SELECT oid FROM l) AND d.deptype IN ('a', 'i')
+					)
 			),
 			(
 				SELECT count(*) = 2 FROM pg_class c, ns, pg_attribute a
