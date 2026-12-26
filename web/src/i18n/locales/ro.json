@@ -453,7 +453,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Cheltuieli"
 		},
-		"metricSpend": "Cheltuieli"
+		"metricSpend": "Cheltuieli",
+		"pg16Notice": {
+			"message": "Serverul de baze de date rulează PostgreSQL 16, care este suportat până la {{date}}. Deocamdată nu este nevoie de nicio acțiune. Pentru pașii de actualizare, consultați <guide>Actualizarea PostgreSQL</guide>.",
+			"dismiss": "Ignorați această notificare"
+		}
 	},
 	"chat": {
 		"chat": "Chat",

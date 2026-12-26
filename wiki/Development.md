@@ -13,7 +13,7 @@ the Go binary inside the image. The rest matter when you build or lint outside t
 | **Go** | 1.27+ | Backend runtime (required by `go.mod`) |
 | **Node.js** | 24+ | Frontend build tooling (CI uses Node 24; the Dockerfile uses `node:26-alpine`) |
 | **pnpm** | 12.11.2 | Frontend package manager (the `packageManager` version in `web/package.json`; self-switching is off, install it yourself) |
-| **PostgreSQL** | 16 | Database (Compose uses `postgres:16-alpine`; the app's backups also work against 17 and 18) |
+| **PostgreSQL** | 16 or 18 | Database (Compose uses `postgres:${POSTGRES_MAJOR:-16}-alpine`; `.env.example` sets `POSTGRES_MAJOR=18`; the app's backups also work against 17) |
 | **golangci-lint** | v2.14+ | Go linting (CI pins v2.14) |
 | **Python 3** | 3.x | The i18n gate, the coverage scripts, and the pre-push gate |
 
@@ -103,6 +103,10 @@ openssl rand -hex 16        # ADMIN_TOKEN (optional; one is generated on first b
 ```
 
 `MASTER_KEY` and `POSTGRES_PASSWORD` are mandatory: Compose refuses to start without them.
+The template's `POSTGRES_MAJOR=18` picks the PostgreSQL version of the dev stack too. A dev stack
+whose `./.data/pgdata` still holds PostgreSQL 16 data needs that line removed (or the upgrade in
+[Upgrading PostgreSQL](Upgrading-PostgreSQL)) before it starts; never copy the template over an
+existing `.env`.
 **Never commit `.env`**, it is gitignored.
 
 ### 3. Start the Stack
@@ -112,7 +116,8 @@ make docker-up
 ```
 
 That runs `docker compose -f docker-compose.yml -f compose.dev.yml up -d`, which starts the app
-and PostgreSQL 16 together. The dev overlay `compose.dev.yml` adds the pieces you want locally and
+and PostgreSQL together (the version `POSTGRES_MAJOR` in `.env` names: 16 when unset, 18 from
+`.env.example`). The dev overlay `compose.dev.yml` adds the pieces you want locally and
 not in production: the Docker socket mounted read-only (container stats in the sidebar),
 `DEBUG_LOG=true`, `ALLOW_EMBED=true` (so the dashboard loads in a workspace browser), and
 proxy/observability variables read from `.env`. Every `make docker-*` target passes both files, so
@@ -477,7 +482,7 @@ outbound alerting:
 | Service | Description | Ports | Volumes |
 |---------|-------------|-------|---------|
 | `app` | Full Model Hotel application | `${HOST_PORT:-8081}:8080` | `./.data:/data`, plus the Docker socket read-only (commented out in the base file, mounted by `compose.dev.yml`) |
-| `db` | PostgreSQL 16 | not published to the host | `./.data/pgdata:/var/lib/postgresql/data` |
+| `db` | PostgreSQL 16 or 18 (`POSTGRES_MAJOR`), with `PGDATA=/var/lib/postgresql/data` | not published to the host | `./.data/pgdata:/var/lib/postgresql/data` |
 
 Because `db` publishes no host port, a process outside Docker cannot reach it. That is why the
 local-binary path in the Quick Start needs its own PostgreSQL.
@@ -513,8 +518,8 @@ rebuild does not touch it.
 ### Environment Variables (Docker)
 
 Compose reads `.env` at the project root, but only the variables it interpolates. `MASTER_KEY`,
-`POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `HOST_PORT`, `POSTGRES_USER`, `POSTGRES_DB`, `WEBAUTHN_RP_ID`
-and `WEBAUTHN_RP_ORIGINS` come from `.env`:
+`POSTGRES_PASSWORD`, `ADMIN_TOKEN`, `HOST_PORT`, `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_MAJOR`,
+`ALLOW_EMPTY_DATABASE`, `WEBAUTHN_RP_ID` and `WEBAUTHN_RP_ORIGINS` come from `.env`:
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -524,6 +529,8 @@ and `WEBAUTHN_RP_ORIGINS` come from `.env`:
 | `HOST_PORT` | Port published on the host | `8081` |
 | `POSTGRES_USER` | Database user | `modelhotel` |
 | `POSTGRES_DB` | Database name | `modelhotel` |
+| `POSTGRES_MAJOR` | PostgreSQL version of the `db` image (read by Compose only, not by the app). Changing it does not move data: see [Upgrading PostgreSQL](Upgrading-PostgreSQL) | `16` (`.env.example` sets `18`) |
+| `ALLOW_EMPTY_DATABASE` | `true` for one start lets an instance whose `DATA_DIR` holds an admin-token file set up an empty database | `false` |
 
 Others are pinned literally in `docker-compose.yml` (`ALLOW_HTTP_PROVIDERS=false`,
 `RATE_LIMIT_ENABLED=true`, `DEBUG_LOG=false`, `DATA_DIR=/data`, `CORS_ORIGINS`), so setting them in
@@ -532,8 +539,9 @@ Others are pinned literally in `docker-compose.yml` (`ALLOW_HTTP_PROVIDERS=false
 `KNOWN_PROXIES`, `TRUSTED_PROXIES`, `LOG_FORMAT`, `METRICS_TOKEN` and the OTLP variables through
 from `.env`.
 
-`.env.example` lists every variable the binary itself reads. `POSTGRES_HOST` and `PORT` matter only
-when running the binary outside Docker, since Compose sets both for the container.
+`.env.example` lists every variable the binary itself reads, plus `HOST_PORT` and
+`POSTGRES_MAJOR`, which only Compose reads. `POSTGRES_HOST` and `PORT` matter only when
+running the binary outside Docker, since Compose sets both for the container.
 
 ## CI/CD Pipeline
 
@@ -575,6 +583,63 @@ server and an 18 server, takes a backup on each, checks that the 16 server refus
 18 with `backup_newer_postgres`, restores each backup on its own server, and then restores the
 16-made backup on the 18 server. It is the one test that runs the client tools shipped inside the
 image.
+
+### PostgreSQL Upgrade Script Tests
+
+`scripts/ci/test-pg-upgrade.sh` tests `scripts/pg-upgrade.sh` from the outside, the way an operator
+runs it. Each scenario builds a throwaway stack from `docker-compose.yml`, a `.env` with fake
+secrets and an override that gives the app the image under test (no build, no pull). Its compose
+project is `mh-pgup-<scenario>-<pid>`, so it never touches another stack. Most scenarios give the
+script that name through `.env`; three give it, and a second compose file, through
+`COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` in the shell. Every command the script prints is run
+again without those variables and from another folder, which has a `.env` of its own. A printed
+command that lost its project, or that acts on the folder it is pasted in, fails the test. The
+stack starts on PostgreSQL 16 with recognisable rows; the scenario then runs the script and checks the running app
+and the folders on disk. Faults come from outside: a `docker` or `df` wrapper first on `PATH`, a
+signal, a killed container, folders made in advance.
+
+Run it with:
+
+```bash
+make docker-build      # the harness tests the image, not the checkout
+make test-pg-upgrade
+```
+
+The target takes three variables:
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `PG_UPGRADE_IMAGE` | `model-hotel-app:latest` | The app image under test |
+| `PG_UPGRADE_TMPDIR` | `~/.cache/model-hotel/pg-upgrade-tests` | Where the stacks and logs go; needs a few GB free (`/tmp` is often a small RAM disk) and must be outside the repository |
+| `PG_UPGRADE_SCENARIOS` | all | A space-separated list of scenarios; `scripts/ci/test-pg-upgrade.sh --list` names them, and `failures/truncate` runs one sub-case |
+
+For example: `make test-pg-upgrade PG_UPGRADE_SCENARIOS="refusals rollback-refusals"`.
+
+The target refuses an image created before the last commit to the files it is built from
+(`Dockerfile`, `.dockerignore`, `docker-entrypoint.sh`, `go.mod`, `go.sum`, `cmd`, `internal`,
+`web`, `web-shared`): run `make docker-build` first. Uncommitted changes there cannot be dated,
+so they only get a warning, and an image built on another branch is not noticed.
+
+The host needs docker with compose, `curl`, `jq`, `python3` (the pseudo-terminal cases use it to
+answer the script's questions), `timeout`, `sha256sum` and `flock`; the harness checks for all of
+them before it starts. There are 15 scenarios. A full run takes about 15 minutes on a
+GitHub runner and about 23 on a slower machine. The logs of each scenario stay in the folder printed at the end.
+
+A run removes its stacks when it ends, also when it fails or is interrupted. A run that was
+killed outright, or cut short by a reboot, cannot: its containers stay, and their restart policy
+brings them back with the Docker daemon. The next run removes them first and says so
+(`Removing what an earlier run that did not finish left behind`).
+
+`make shellcheck` runs the same pinned shellcheck image over `scripts/*.sh` and `scripts/ci/*.sh`
+as the `Workflow Lint` job.
+
+In CI, the harness is the last step of the `Docker Build` job, against the image that job built.
+It runs whenever the build succeeded (even after the smoke test or the vulnerability scan failed)
+and the `pgupgrade` surface of `.github/actions/changed-surfaces` matched: the upgrade script or
+its harness, `docker-compose.yml`, `.env.example`, the image's build files, `go.mod`/`go.sum`,
+`cmd/server/`, `internal/db`, `internal/admin`, `internal/config`, the backup files and
+`internal/api/system.go` in `internal/api`, or `ci.yml` itself. The step has a 45-minute timeout. When it fails, the logs of every
+scenario are uploaded as the `pg-upgrade-test-logs` artifact of the run.
 
 ### Git Hooks
 
@@ -720,7 +785,9 @@ docker compose up -d
 ### Backup and Restore
 
 Backups the application writes itself land in `./.data/backups/` (`DATA_DIR` plus `backups`).
-`./.data/pgdata/` is PostgreSQL's own data directory, not a backup location.
+`./.data/pgdata/` is PostgreSQL's own data directory, not a backup location. After a PostgreSQL
+upgrade, the old PostgreSQL 16 data folder (`./.data/pgdata-pg16`) and the pre-upgrade backup
+stay until you delete them by hand; see [Upgrading PostgreSQL](Upgrading-PostgreSQL).
 
 For a manual dump, use the PostgreSQL tools inside the `db` container:
 

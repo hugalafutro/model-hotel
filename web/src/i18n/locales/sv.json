@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Förbrukning"
 		},
-		"metricSpend": "Förbrukning"
+		"metricSpend": "Förbrukning",
+		"pg16Notice": {
+			"message": "Databasservern kör PostgreSQL 16, som stöds till och med {{date}}. Inget behöver göras nu. Stegen för uppgraderingen finns i <guide>Uppgradera PostgreSQL</guide>.",
+			"dismiss": "Avvisa det här meddelandet"
+		}
 	},
 	"chat": {
 		"chat": "Chatt",

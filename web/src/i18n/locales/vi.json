@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Chi tiêu"
 		},
-		"metricSpend": "Chi tiêu"
+		"metricSpend": "Chi tiêu",
+		"pg16Notice": {
+			"message": "Máy chủ cơ sở dữ liệu đang chạy PostgreSQL 16, phiên bản được hỗ trợ đến {{date}}. Hiện tại không cần làm gì. Để xem các bước nâng cấp, hãy đọc <guide>Nâng cấp PostgreSQL</guide>.",
+			"dismiss": "Bỏ qua thông báo này"
+		}
 	},
 	"chat": {
 		"chat": "Trò chuyện",

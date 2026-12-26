@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Spandering"
 		},
-		"metricSpend": "Spandering"
+		"metricSpend": "Spandering",
+		"pg16Notice": {
+			"message": "Die databasisbediener gebruik PostgreSQL 16, wat tot {{date}} ondersteun word. Niks hoef nou gedoen te word nie. Vir die opgraderingstappe, sien <guide>PostgreSQL opgradeer</guide>.",
+			"dismiss": "Verwerp hierdie kennisgewing"
+		}
 	},
 	"chat": {
 		"chat": "Klets",

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hugalafutro/model-hotel/internal/logtest"
 )
@@ -339,6 +340,24 @@ func TestRestoreClient_UnreadableUpload(t *testing.T) {
 	if _, ok := h.restoreClient(context.Background(), w, writeHeader(t, []byte("not a dump"))); ok || w.Code != http.StatusBadRequest ||
 		!strings.Contains(w.Body.String(), "invalid dump file: not a pg_dump custom-format archive") {
 		t.Errorf("plain upload: ok=%v code=%d body=%q, want the 400", ok, w.Code, w.Body.String())
+	}
+}
+
+// TestRestoreClient_SpentRequestDeadline picks the client although the
+// request's deadline passed while the upload was read: a slow upload must not
+// read as "no usable client".
+func TestRestoreClient_SpentRequestDeadline(t *testing.T) {
+	if apiTestDBURL == "" {
+		t.Fatal("test database not available")
+	}
+	h := NewBackupHandler(apiTestDBURL, t.TempDir(), &mockAdminAuth{}, nil)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	w := httptest.NewRecorder()
+	client, ok := h.restoreClient(ctx, w, writeHeader(t, []byte("PGDMP\x01\x0f\x00")))
+	if !ok || client.pgRestore == "" {
+		t.Errorf("ok=%v code=%d body=%q, want a client", ok, w.Code, w.Body.String())
 	}
 }
 

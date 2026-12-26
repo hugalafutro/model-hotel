@@ -198,6 +198,12 @@ with a message that says so, and the target is left unchanged. A backup from a
 16 member restores onto any of them. Each member's dashboard shows its own
 PostgreSQL version in its system status and on the Settings backup panel.
 
+A new member deployed from the current templates starts on PostgreSQL 18, so a
+backup from it cannot be restored onto a 16 member. To move members from 16 to
+18, upgrade them one at a time. Before rolling a primary back to 16, pause
+**Auto-sync** or move the primary role to another member first: see
+[Upgrading PostgreSQL](Upgrading-PostgreSQL#fleets-front-desk).
+
 ### Member admin token: per-instance, set by hand
 
 `internal/admin` persists the credential as `sha256:<hex>` in

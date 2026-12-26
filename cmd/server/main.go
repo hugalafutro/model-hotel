@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"embed"
-	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -28,7 +27,6 @@ import (
 	"github.com/hugalafutro/model-hotel/internal/authcookie"
 	"github.com/hugalafutro/model-hotel/internal/clientip"
 	"github.com/hugalafutro/model-hotel/internal/config"
-	"github.com/hugalafutro/model-hotel/internal/db"
 	"github.com/hugalafutro/model-hotel/internal/debuglog"
 	"github.com/hugalafutro/model-hotel/internal/events"
 	"github.com/hugalafutro/model-hotel/internal/failover"
@@ -89,30 +87,20 @@ func main() {
 	// them after the cancel and before the resources they read are released.
 	var background backgroundGroup
 
-	// Initialize the admin manager before the DB connection: it only needs the
-	// data directory and env token, no database.
+	database, failMsg, err := openDatabase(ctx, cfg)
+	if err != nil {
+		debuglog.Fatal(failMsg, "error", err)
+	}
+	defer database.Close()
+
+	// The admin manager comes after the first successful migration, so a token
+	// file it creates always marks an instance whose database was set up: an
+	// instance whose first migration failed leaves no file, and its next start
+	// is not refused by openDatabase's empty-database check.
 	adminMgr, isNew, err := admin.New(cfg.DataDir, cfg.AdminToken)
 	if err != nil {
 		debuglog.Fatal("startup: failed to initialize admin manager", "error", err)
 	}
-
-	database, err := db.New(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns)
-	if err != nil {
-		// Three different things to tell the operator. A migration that REFUSED
-		// decided not to upgrade this install and its own message says what to
-		// rename; a migration that FAILED hit something that went wrong on its
-		// own (a timeout, an unreadable file, a statement the database
-		// rejected); anything else never got a usable pool at all.
-		switch {
-		case errors.Is(err, db.ErrMigrations):
-			debuglog.Fatal("startup: database migration refused", "error", err)
-		case errors.Is(err, db.ErrMigrationFailed):
-			debuglog.Fatal("startup: database migration failed", "error", err)
-		default:
-			debuglog.Fatal("startup: failed to connect to database", "error", err)
-		}
-	}
-	defer database.Close()
 
 	api.InitAppLogBuffer(database.Pool())
 

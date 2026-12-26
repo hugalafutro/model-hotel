@@ -21,13 +21,14 @@ import (
 // a rescan of the rest of the message per repeat: 16 s of one core at 1 MiB.
 // Each message repeats something one of the rules looks for, so every rule is
 // fed its worst density. The bound is a ratio between two sizes, so it holds on
-// a slow machine: four times the message costs about four times as long when
-// linear, sixteen when quadratic. The line is drawn at ten, and each size is
-// the best of five runs, because the machine is also a shared one: a CI runner
-// once timed the larger size at 8.5 times the smaller on three runs each, with
-// the parser linear as ever.
+// a slow machine: sixteen times the message costs about sixteen times as long
+// when linear, 256 times when quadratic. The line is drawn at 64, four times
+// away from both. The machine is also a shared one, where other work can slow
+// several runs in a row: the small size is the best of five runs, and the large
+// size passes on the first of up to five runs that stays under the line.
 func TestParseProviderParamError_CostGrowsLinearly(t *testing.T) {
-	parse := func(unit string, size int) time.Duration {
+	const limit = 64
+	parse := func(unit string, size, runs int) time.Duration {
 		msg, err := json.Marshal(strings.Repeat(unit, size/len(unit)))
 		if err != nil {
 			t.Fatal(err)
@@ -37,7 +38,7 @@ func TestParseProviderParamError_CostGrowsLinearly(t *testing.T) {
 			t.Fatalf("%q: the body carries no error message, so no rule would run", unit)
 		}
 		best := time.Duration(1<<63 - 1)
-		for range 5 {
+		for range runs {
 			start := time.Now()
 			ParseProviderParamError(body)
 			best = min(best, time.Since(start))
@@ -55,9 +56,14 @@ func TestParseProviderParamError_CostGrowsLinearly(t *testing.T) {
 		"}, {",
 		";",
 	} {
-		small, large := parse(unit, 64<<10), parse(unit, 256<<10)
-		if large > 10*small {
-			t.Errorf("%q: 256 KiB took %v, 64 KiB took %v: more than 10 times as long for 4 times the message", unit, large, small)
+		small := parse(unit, 64<<10, 5)
+		large := parse(unit, 1<<20, 1)
+		for try := 1; large > limit*small && try < 5; try++ {
+			large = parse(unit, 1<<20, 1)
+		}
+		// Fatal, not Error: a quadratic parser takes seconds per run at 1 MiB.
+		if large > limit*small {
+			t.Fatalf("%q: 1 MiB took %v, 64 KiB took %v: more than %d times as long for 16 times the message", unit, large, small, limit)
 		}
 	}
 }

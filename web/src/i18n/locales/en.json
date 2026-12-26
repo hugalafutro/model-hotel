@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Spend"
 		},
-		"metricSpend": "Spend"
+		"metricSpend": "Spend",
+		"pg16Notice": {
+			"message": "The database server runs PostgreSQL 16, which is supported until {{date}}. Nothing needs to be done now. For the upgrade steps, see <guide>Upgrading PostgreSQL</guide>.",
+			"dismiss": "Dismiss this notice"
+		}
 	},
 	"chat": {
 		"chat": "Chat",

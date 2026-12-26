@@ -472,7 +472,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Útrata"
 		},
-		"metricSpend": "Útrata"
+		"metricSpend": "Útrata",
+		"pg16Notice": {
+			"message": "Databázový server používa PostgreSQL 16, ktorý je podporovaný do {{date}}. Teraz nie je potrebné nič robiť. Postup aktualizácie nájdete v návode <guide>Aktualizácia PostgreSQL</guide>.",
+			"dismiss": "Zatvoriť toto upozornenie"
+		}
 	},
 	"chat": {
 		"chat": "Chat",

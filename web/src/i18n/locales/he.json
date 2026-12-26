@@ -453,7 +453,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "הוצאה"
 		},
-		"metricSpend": "הוצאה"
+		"metricSpend": "הוצאה",
+		"pg16Notice": {
+			"message": "שרת מסד הנתונים מריץ PostgreSQL 16, הנתמך עד {{date}}. אין צורך לעשות דבר כעת. לשלבי השדרוג, ראו <guide>שדרוג PostgreSQL</guide>.",
+			"dismiss": "הסר הודעה זו"
+		}
 	},
 	"chat": {
 		"chat": "צ'אט",

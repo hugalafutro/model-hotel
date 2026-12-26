@@ -61,25 +61,46 @@ type DB struct {
 	pool *pgxpool.Pool
 }
 
-// ErrMigrations marks the one migration failure that is a deliberate refusal:
-// a migration that raised its own exception rather than a statement the
-// database would not take. Migration 082 refuses an install whose provider
+// ErrMigrations marks the migration failures that are a deliberate refusal.
+// One is a migration that raised its own exception rather than a statement the
+// database would not take: migration 082 refuses an install whose provider
 // names collide once normalized, and that has to read as a schema the operator
-// has to repair, not as anything that went wrong on its own.
+// has to repair, not as anything that went wrong on its own. The other is
+// ErrForeignLedger.
 //
-// Reserved for exactly that. A pool that never connected, a statement timeout,
-// a migration file that would not read and an ordinary SQL error are
+// Reserved for exactly those. A pool that never connected, a statement
+// timeout, a migration file that would not read and an ordinary SQL error are
 // ErrMigrationFailed instead, because labelling them a refusal sends the
 // operator looking for a decision nobody made.
 var ErrMigrations = errors.New("migration refused")
+
+// ErrForeignLedger marks a database whose schema_migrations table is not this
+// application's. Other migration tools keep their ledger under the same name,
+// so a DATABASE_URL that names another application's database reaches one.
+var ErrForeignLedger = errors.New("the schema_migrations table in this database is not Model Hotel's")
 
 // ErrMigrationFailed marks every other failure to apply the schema, so the
 // caller can say "migration failed" for it rather than reporting a database it
 // reached as one it could not connect to.
 var ErrMigrationFailed = errors.New("failed to run migrations")
 
-// New creates a new DB instance, runs migrations, and returns the database connection.
+// New opens the database, runs migrations, and returns the database connection.
 func New(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB, error) {
+	db, err := Open(ctx, databaseURL, maxConns, minConns)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// Open connects to the database and waits until it answers, without touching
+// the schema: nothing is written, so a caller can inspect the store (IsEmpty)
+// before deciding to Migrate it.
+func Open(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB, error) {
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse database URL: %w", err)
@@ -102,25 +123,51 @@ func New(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB
 
 	db := &DB{pool: pool}
 
-	// The pool is lazy, so this is the first round trip. Migrations run next
-	// and would report a store that is merely still starting as a failed
+	// The pool is lazy, so this is the first round trip. Migrations run after
+	// Open and would report a store that is merely still starting as a failed
 	// migration, so the wait comes first.
 	if err := db.WaitForReady(ctx, newReadyAttempts); err != nil {
 		pool.Close()
 		return nil, err
 	}
 
-	if err := db.runMigrations(ctx); err != nil {
-		pool.Close()
-		// A migration that raised its own exception decided to refuse; anything
-		// else merely failed. Only the first is the operator's to resolve.
-		if IsRaisedException(err) {
-			return nil, fmt.Errorf("%w: %w", ErrMigrations, err)
-		}
-		return nil, fmt.Errorf("%w: %w", ErrMigrationFailed, err)
-	}
-
 	return db, nil
+}
+
+// Migrate applies every pending migration. The error wraps ErrMigrations when
+// a migration refused and ErrMigrationFailed for any other failure. The pool
+// stays open either way; the caller closes it.
+func (db *DB) Migrate(ctx context.Context) error {
+	if err := db.runMigrations(ctx); err != nil {
+		// A migration that raised its own exception decided to refuse, and so
+		// did the runner at a ledger that is not its own; anything else merely
+		// failed. Only a refusal is the operator's to resolve.
+		if IsRaisedException(err) || errors.Is(err, ErrForeignLedger) {
+			return fmt.Errorf("%w: %w", ErrMigrations, err)
+		}
+		return fmt.Errorf("%w: %w", ErrMigrationFailed, err)
+	}
+	return nil
+}
+
+// IsEmpty reports whether no migration has ever been applied here: the
+// schema_migrations ledger is missing, or it holds no row (a first migration
+// that failed leaves the table behind with nothing in it). Two queries, because
+// SQL cannot name a table that may not exist. The name resolves through
+// search_path, as the migration runner's does.
+func (db *DB) IsEmpty(ctx context.Context) (bool, error) {
+	var hasLedger bool
+	if err := db.pool.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&hasLedger); err != nil {
+		return false, fmt.Errorf("failed to look for schema_migrations: %w", err)
+	}
+	if !hasLedger {
+		return true, nil
+	}
+	var hasRows bool
+	if err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations)`).Scan(&hasRows); err != nil {
+		return false, fmt.Errorf("failed to count schema_migrations: %w", err)
+	}
+	return !hasRows, nil
 }
 
 // Close closes the database connection pool.
@@ -140,10 +187,79 @@ func (db *DB) Begin(ctx context.Context) (pgx.Tx, error) {
 	return db.pool.Begin(ctx)
 }
 
+// checkLedger refuses a schema_migrations table that is not Model Hotel's,
+// before anything is written. Left alone, the runner adds its checksum column
+// to another application's ledger, and where that ledger happens to have a name
+// column it builds every Model Hotel table next to that application's own. The
+// ledger is Model Hotel's when it has a name column and either holds no row and
+// stands alone in its schema (a first migration that failed), or holds the row
+// of the first migration next to the providers table that migration creates. A
+// database with no ledger at all must hold no table either: the runner would
+// build Model Hotel's tables next to another application's. A
+// row with a migration's file name alone proves nothing: 001_init.sql is a name
+// other applications use too. The name resolves through search_path, as the
+// runner's does.
+func (db *DB) checkLedger(ctx context.Context, names []string) error {
+	// alone: no other table, view, materialized view, foreign table or sequence in the
+	// schema the ledger is in, or would be created in (the ledger's own id sequence aside).
+	// built: the providers table is an ordinary table next to the ledger and has the
+	// two key columns the first migration gives it; the bare name is one others use.
+	var hasLedger, hasName, alone, built bool
+	if err := db.pool.QueryRow(ctx, `
+		WITH l AS (
+			SELECT c.oid, c.relnamespace FROM pg_class c WHERE c.oid = to_regclass('schema_migrations')
+		), ns AS (
+			SELECT COALESCE((SELECT relnamespace FROM l), to_regnamespace(current_schema())) AS oid
+		)
+		SELECT EXISTS (SELECT 1 FROM l),
+			EXISTS (
+				SELECT 1 FROM pg_attribute, l
+				WHERE attrelid = l.oid AND attname = 'name' AND NOT attisdropped
+			),
+			NOT EXISTS (
+				SELECT 1 FROM pg_class c, ns
+				WHERE c.relnamespace = ns.oid AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+					AND c.oid IS DISTINCT FROM (SELECT oid FROM l)
+					AND NOT EXISTS (
+						SELECT 1 FROM pg_depend d
+						WHERE d.objid = c.oid AND d.refobjid = (SELECT oid FROM l) AND d.deptype IN ('a', 'i')
+					)
+			),
+			(
+				SELECT count(*) = 2 FROM pg_class c, ns, pg_attribute a
+				WHERE c.relnamespace = ns.oid AND c.relkind = 'r' AND c.relname = 'providers'
+					AND a.attrelid = c.oid AND a.attname IN ('encrypted_key', 'key_nonce') AND NOT a.attisdropped
+			)
+	`).Scan(&hasLedger, &hasName, &alone, &built); err != nil {
+		return fmt.Errorf("failed to look for schema_migrations: %w", err)
+	}
+	ours := alone // no ledger yet: nothing else may be here
+	if hasLedger {
+		ours = false
+		if hasName {
+			var rows, first bool
+			if err := db.pool.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM schema_migrations),
+					EXISTS (SELECT 1 FROM schema_migrations WHERE name::text = $1)
+			`, names[0]).Scan(&rows, &first); err != nil {
+				return fmt.Errorf("failed to read schema_migrations: %w", err)
+			}
+			ours = (rows && first && built) || (!rows && alone)
+		}
+	}
+	if !ours {
+		return fmt.Errorf("%w: it does not hold this application's first migration next to its tables, or tables of something else stand in a database Model Hotel has not set up, so the database belongs to something else (check the database that DATABASE_URL or POSTGRES_DB names)", ErrForeignLedger)
+	}
+	return nil
+}
+
 func (db *DB) runMigrations(ctx context.Context) error {
 	names, err := migrationNames()
 	if err != nil {
 		return fmt.Errorf("failed to read migrations directory: %w", err)
+	}
+	if err := db.checkLedger(ctx, names); err != nil {
+		return err
 	}
 
 	// The ledger is created once, outside the per-migration transactions:

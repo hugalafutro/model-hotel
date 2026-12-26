@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Kulutus"
 		},
-		"metricSpend": "Kulutus"
+		"metricSpend": "Kulutus",
+		"pg16Notice": {
+			"message": "Tietokantapalvelin käyttää PostgreSQL 16:ta, jota tuetaan {{date}} asti. Nyt ei tarvitse tehdä mitään. Päivityksen vaiheet löytyvät ohjeesta <guide>PostgreSQL:n päivittäminen</guide>.",
+			"dismiss": "Hylkää tämä ilmoitus"
+		}
 	},
 	"chat": {
 		"chat": "Keskustelu",

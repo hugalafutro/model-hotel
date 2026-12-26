@@ -22,6 +22,7 @@ import { useIdentity } from "../context/IdentityContext";
 import { formatCompact, formatLatency, formatSpend } from "../utils/format";
 import { Gauge } from "./Dashboard/Gauge";
 import { GaugeModal } from "./Dashboard/GaugeModal";
+import { PostgresSupportNotice } from "./Dashboard/PostgresSupportNotice";
 import { ProviderDoughnut } from "./Dashboard/ProviderDoughnut";
 import { ProviderLatencyPanel } from "./Dashboard/ProviderLatencyPanel";
 import { StatCardsRow } from "./Dashboard/StatCardsRow";
@@ -383,6 +384,7 @@ export function Dashboard() {
 					</div>
 				}
 			/>
+			<PostgresSupportNotice />
 			<StatCardsRow
 				globalMetric={globalMetric}
 				rangeLabel={rangeLabel}

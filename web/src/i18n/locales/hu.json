@@ -434,7 +434,11 @@
 			"requestsPerQuery": "T/Rq",
 			"spend": "Költés"
 		},
-		"metricSpend": "Költés"
+		"metricSpend": "Költés",
+		"pg16Notice": {
+			"message": "Az adatbázis-kiszolgáló PostgreSQL 16-ot futtat, amelynek támogatása eddig tart: {{date}}. Most nincs teendő. A frissítés lépéseit a <guide>PostgreSQL frissítése</guide> útmutató írja le.",
+			"dismiss": "Értesítés elvetése"
+		}
 	},
 	"chat": {
 		"chat": "Csevegés",

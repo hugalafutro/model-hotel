@@ -17,8 +17,10 @@ collector (`LOG_FORMAT`, `METRICS_TOKEN`, `OTEL_EXPORTER_OTLP_ENDPOINT`).
 > service has no `env_file:`; it receives only the explicit `environment:` list, and Compose
 > reads `.env` just to fill in the `${...}` references in that list. The stock file passes
 > through `MASTER_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `ADMIN_TOKEN`,
-> `WEBAUTHN_RP_ID` and `WEBAUTHN_RP_ORIGINS` from `.env` (and uses `HOST_PORT` for the port
-> mapping and in `CORS_ORIGINS`). It hardcodes `POSTGRES_HOST=db`, `DATA_DIR=/data`,
+> `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_ORIGINS` and `ALLOW_EMPTY_DATABASE` from `.env` (and uses
+> `HOST_PORT` for the port mapping and in `CORS_ORIGINS`, and `POSTGRES_MAJOR` for the `db`
+> service's image tag). It hardcodes `PGDATA=/var/lib/postgresql/data` on `db`, and
+> `POSTGRES_HOST=db`, `DATA_DIR=/data`,
 > `ALLOW_HTTP_PROVIDERS=false`, `ALLOW_EMBED=false`, `RATE_LIMIT_ENABLED=true`,
 > `DEBUG_LOG=false`, `CORS_ORIGINS`, and empty `ALLOWED_PROVIDER_HOSTS`, `TRUSTED_PROXIES` and
 > `KNOWN_PROXIES`. Any other variable on this page (`COOKIE_SECURE`, `LOG_FORMAT`,
@@ -57,7 +59,9 @@ Environment variables are read once at server startup and cannot be changed at r
 | `POSTGRES_DB` | string | `modelhotel` | PostgreSQL database name (used if `DATABASE_URL` not set). |
 | `PORT` | string | `:8080` | Server listen address inside the container. E.g. `:8080` |
 | `HOST_PORT` | string | `8081` | Docker Compose deployment only. Port exposed on the host machine. Maps to container port 8080. Not read by the Go application - used exclusively by `docker-compose.yml` for port mapping. |
+| `POSTGRES_MAJOR` | int | `16` | Docker Compose deployment only. The PostgreSQL version the `db` service runs: `16` or `18` (the image `postgres:${POSTGRES_MAJOR:-16}-alpine`). `.env.example` and the two-file `.env` template set `18` for new installs; an install without the line runs 16. Not read by the Go application. Changing it does not move any data: set to `18` on a PostgreSQL 16 data folder, PostgreSQL refuses to start ("database files are incompatible with server"), and no data is lost. An existing install must not copy the line from a template. To upgrade, see [[Upgrading PostgreSQL]]. |
 | `DATA_DIR` | string | `./data` | Directory for persistent data (admin token file, etc.). In Docker, mounted to `/data`. |
+| `ALLOW_EMPTY_DATABASE` | bool | `false` | The app refuses to set up an empty database when `DATA_DIR` holds an admin-token file, because that file shows the instance was used before (a moved or unmounted database folder, a wrong path, or a half-done upgrade). Set `true` for one start only, when an empty database is really what you want (for example the dashboard-only route in [[Upgrading PostgreSQL]]), then remove it and run `docker compose up -d` (a plain restart keeps the old value). While it is set, the app logs a warning on the start it lets through. |
 | `ADMIN_TOKEN` | string | (auto-generated) | Fixed admin token for API authentication. Auto-generated on first run if empty, displayed once in logs, then stored as SHA-256 hash in `<DATA_DIR>/admin-token`. Regenerate by deleting that file and restarting. Generate with `openssl rand -hex 16`. |
 | `ALLOW_HTTP_PROVIDERS` | bool | `false` | Allow HTTP (non-HTTPS) provider base URLs. Useful for local Ollama instances or testing with mock servers. |
 | `COOKIE_SECURE` | string | `always` | `Secure` attribute on the dashboard session/CSRF cookies, and on Front Desk's `fd_session`/`fd_csrf` pair (Front Desk reads the same env var). `always` (default) sends them only over HTTPS; `auto` sets `Secure` from the request scheme (TLS or `X-Forwarded-Proto: https`); `never` disables it. `localhost`/`127.0.0.1` are browser secure contexts, so the default works in local dev. Set `never` only for a plain-HTTP LAN deployment on a non-localhost address (accepted-risk opt-out; the session cookie then rides cleartext). |
@@ -407,7 +411,7 @@ instructions for those that are off:
 
 #### Database Backup
 Backend settings: `backup_enabled`, `backup_interval`, `backup_son_retention`, `backup_father_retention`, `backup_grandfather_retention`
-- **Backup:** Download a PostgreSQL dump of the database (custom format, zstd-compressed at level 12 here and level 19 for scheduled backups, so restoring outside the app needs `pg_restore` built with zstd: 16 or later for a backup of a 16 server, as in the `postgres:16-alpine` image, and 18 or later for a backup of a 17 or 18 server, as in `postgres:18-alpine`). The list shows the combined size of every backup on disk. The image carries the PostgreSQL 16 and 18 client tools and picks them by the server's version, so backups work against a 16, 17 or 18 server; a 19 server is not supported yet and gets a clear error. A failed backup, manual or scheduled, raises the `backup.failed` alert (see [[Alerting]]).
+- **Backup:** Download a PostgreSQL dump of the database (custom format, zstd-compressed at level 12 here and level 19 for scheduled backups, so restoring outside the app needs `pg_restore` built with zstd: 16 or later for a backup of a 16 server, as in the `postgres:16-alpine` image, and 18 or later for a backup of a 17 or 18 server, as in `postgres:18-alpine`). The list shows the combined size of every backup on disk. The image carries the PostgreSQL 16 and 18 client tools and picks them by the server's version, so backups work against a 16, 17 or 18 server; a 19 server is not supported yet and gets a clear error. A failed backup, manual or scheduled, raises the `backup.failed` alert (see [[Alerting]]). To move the bundled database from 16 to 18, see [[Upgrading PostgreSQL]].
 - **Restore:** Upload a previously downloaded backup file to restore. The confirm dialog takes the backup's signature (optional; "Copy signature" on a signed backup's row puts it on the clipboard) so the dump is integrity-checked before it is applied; leaving it empty is allowed for backups that have no signature, but the dashboard then asks for an explicit "restore anyway" confirmation, because an unsigned dump's contents cannot be verified (see [Security](Security#backup-integrity)). A backup made on a PostgreSQL 17 or newer server cannot be restored onto a 16 server, because its archive format is too new for PostgreSQL 16's tools: the restore is refused with a message that says so, and nothing is changed. A backup made on 16 restores onto 16, 17 and 18
 - **Periodic Backup:** Enable automatic scheduled backups with son/father/grandfather rotation (see backup settings above)
 
@@ -592,15 +596,15 @@ Docker's default grace is 10s, which would SIGKILL the process partway through t
 the audit rows and the last log lines, so the setting is not optional. If you run Model Hotel
 outside this compose file (Kubernetes, systemd, your own compose), give it the same 75s.
 
-#### `db` - PostgreSQL 16
+#### `db` - PostgreSQL 16 or 18
 
 | Configuration | Value | Description |
 |---------------|-------|-------------|
-| **Image** | `postgres:16-alpine` | PostgreSQL 16 on Alpine Linux. The app's backups also work against a 17 or 18 server (an external one through `DATABASE_URL`); the dashboard shows the server's version in its system status and on the Settings backup panel |
+| **Image** | `postgres:${POSTGRES_MAJOR:-16}-alpine` | PostgreSQL on Alpine Linux. The version comes from `POSTGRES_MAJOR` in `.env`: 16 when it is not set, 18 in the templates for new installs. Changing the number alone does not upgrade the data (see [[Upgrading PostgreSQL]]). The app's backups also work against a 17 or 18 server (an external one through `DATABASE_URL`); the dashboard shows the server's version in its system status and on the Settings backup panel |
 | **Ports** | (none) | Not exposed to the host - reachable only from the `app` container on the compose network |
 | **Command** | `postgres -c log_min_error_statement=panic ...` | Quietened logging (errors only, no checkpoint logs) |
-| **Environment** | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database credentials |
-| **Volumes** | `./.data/pgdata:/var/lib/postgresql/data` | Persistent database storage |
+| **Environment** | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGDATA=/var/lib/postgresql/data` | Database credentials. `PGDATA` keeps the data in the mounted folder on every version. Without it, PostgreSQL 18 looks in a different place and refuses to start with this mount. With it, 18 refuses a folder that still holds 16 data ("database files are incompatible with server"), and sets up a missing or empty folder as a new, empty database, which is why the app checks for that at startup |
+| **Volumes** | `./.data/pgdata:/var/lib/postgresql/data` | Persistent database storage. The 18 image also creates an empty anonymous volume of its own; it holds no data |
 | **Restart** | `unless-stopped` | Auto-restart on failure or daemon restart |
 | **Healthcheck** | `pg_isready -U ${POSTGRES_USER}` | Checks database readiness every 5s |
 
@@ -624,6 +628,8 @@ nano .env          # set a strong MASTER_KEY and POSTGRES_PASSWORD
 
 docker compose up --build
 ```
+
+Copy `.env.example` only for a new install: it sets `POSTGRES_MAJOR=18`, and copied over the `.env` of an install that runs PostgreSQL 16 it stops that database from starting (see [[Upgrading PostgreSQL]]).
 
 On first launch the auto-generated admin token is printed once, in a framed box labelled
 `ADMIN TOKEN (save now ...)`. To find it again in the logs:
@@ -709,7 +715,7 @@ What you must set before the first start:
 
 1. `MASTER_KEY` (`openssl rand -base64 32`): encrypts provider API keys at rest. Rotating it invalidates every stored key.
 2. `POSTGRES_PASSWORD` (`openssl rand -hex 16`): the database password, unless you set `DATABASE_URL` instead.
-3. Nothing else is required. `ADMIN_TOKEN` is optional: leave it empty and one is generated and printed on first launch.
+3. Nothing else is required. `ADMIN_TOKEN` is optional: leave it empty and one is generated and printed on first launch. Leave the template's `POSTGRES_MAJOR=18` as it is on a new install; on an existing install, never copy it in (see [[Upgrading PostgreSQL]]).
 
 ---
 
@@ -717,7 +723,7 @@ What you must set before the first start:
 
 | Category | Count | Runtime Changeable |
 |----------|-------|-------------------|
-| Environment Variables | 37 (one of them, `HOST_PORT`, is read by Docker Compose rather than the app) | No (restart required) |
+| Environment Variables | 39 (two of them, `HOST_PORT` and `POSTGRES_MAJOR`, are read by Docker Compose rather than the app) | No (restart required) |
 | Database Settings | 62 | Yes (via API/UI) |
 | Frontend localStorage | 14 | Yes (client-side only) |
 

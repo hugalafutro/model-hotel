@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +71,19 @@ func New(dataDir, initialToken string) (*Manager, bool, error) {
 	return m, isNew, nil
 }
 
+// TokenFileExists reports whether dataDir holds an admin-token entry, the sign
+// that this instance has started before. Any entry counts, also an empty file
+// or a symbolic link whose target is gone: each shows that a token was once
+// kept there, and the startup guard that reads this leans towards refusing. A
+// missing entry is false; any other error reading its status is returned.
+func TokenFileExists(dataDir string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(dataDir, "admin-token"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // Token returns the plain admin token.
 func (m *Manager) Token() string {
 	return m.plainToken
@@ -120,7 +135,30 @@ func writeTokenFileAtomic(path string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	// A token file that is in place but not known to be on disk is taken away
+	// again: the caller fails without having shown the token, and a file left
+	// behind would make the next start load a hash nobody has the token for.
+	if err := syncDir(filepath.Dir(path)); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
 	return nil
+}
+
+// syncDir writes a folder's entries to disk. A rename is durable only after
+// this: without it a power loss can take the new admin-token file away again,
+// and the file is what tells a used install from a new one at startup.
+func syncDir(dir string) error {
+	//nolint:gosec // dir is built from dataDir, not user input
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		_ = d.Close()
+		return err
+	}
+	return d.Close()
 }
 
 // isSHA256Hex reports whether s is a SHA-256 digest in the form this package

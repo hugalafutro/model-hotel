@@ -1338,6 +1338,38 @@ func TestLoad_DEMO_READONLY(t *testing.T) {
 	}
 }
 
+// TestLoad_ALLOW_EMPTY_DATABASE tests that ALLOW_EMPTY_DATABASE=true sets
+// AllowEmptyDatabase, defaults to false when unset, and that the startup banner
+// shows the override only while it is set.
+func TestLoad_ALLOW_EMPTY_DATABASE(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://user:pass@localhost/test")
+	t.Setenv("MASTER_KEY", "test-master-key")
+	t.Setenv("ALLOW_EMPTY_DATABASE", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if !cfg.AllowEmptyDatabase {
+		t.Error("Expected AllowEmptyDatabase=true when ALLOW_EMPTY_DATABASE=true")
+	}
+	if !strings.Contains(cfg.String(), "Allow Empty DB") {
+		t.Error("Expected startup banner to include the Allow Empty DB row when set")
+	}
+
+	t.Setenv("ALLOW_EMPTY_DATABASE", "")
+	cfg2, err := Load()
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if cfg2.AllowEmptyDatabase {
+		t.Error("Expected AllowEmptyDatabase=false when ALLOW_EMPTY_DATABASE is unset")
+	}
+	if strings.Contains(cfg2.String(), "Allow Empty DB") {
+		t.Error("Expected startup banner to omit the Allow Empty DB row when unset")
+	}
+}
+
 // TestLoad_CORS_ORIGINS tests that CORS_ORIGINS is parsed correctly with multiple entries.
 func TestLoad_CORS_ORIGINS(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://user:pass@localhost/test")

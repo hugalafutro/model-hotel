@@ -47,6 +47,7 @@ A single OpenAI-compatible endpoint in front of all your LLM providers, cloud or
 - [Deploy with Git](https://github.com/hugalafutro/model-hotel/wiki/Home#quick-start): clone, build, and log in for the first time; stop, update, or remove the stack
 - [Deploy without Git](https://github.com/hugalafutro/model-hotel/wiki/Deploy-without-Git): run the published image from two files, no clone, no build
 - [Development](https://github.com/hugalafutro/model-hotel/wiki/Development#quick-start): the dev stack with the `compose.dev.yml` overlay
+- [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL): new installs run PostgreSQL 18; an existing install stays on 16 until you choose to upgrade
 
 <div align="center"><hr width="50%"></div>
 
@@ -309,6 +310,8 @@ Backups are created via the Settings page or the admin API (`POST /api/backups`)
 
 The image carries the PostgreSQL 16 and 18 client tools and picks the right one for the server's version, so backup and restore work against a PostgreSQL 16, 17 or 18 server (an external 17 or 18 server used to fail every backup). The dashboard shows the server's PostgreSQL version in its system status and on the Settings backup panel. A failed backup, manual or scheduled, raises the `backup.failed` alert.
 
+The bundled database runs the PostgreSQL version that `POSTGRES_MAJOR` in `.env` names: 16 when the line is missing, which keeps every existing install on 16 through updates, and 18 for new installs, whose `.env` templates set it. PostgreSQL 16 is supported until 2028-11-09. Moving an existing install from 16 to 18 (with `scripts/pg-upgrade.sh`, by hand, or from the dashboard), and going back, is covered in [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL).
+
 <h3 align="center">Restoring a backup</h3>
 
 A backup made on a PostgreSQL 17 or newer server cannot be restored onto a 16 server: its archive format is too new for PostgreSQL 16's tools. The dashboard says so instead of failing with a generic error. A backup made on 16 restores onto 16, 17 and 18.
@@ -358,6 +361,7 @@ docker exec -i postgres-container pg_restore --clean --if-exists -U user -d dbna
 - [Alerting](https://github.com/hugalafutro/model-hotel/wiki/Alerting): Outbound event notifications via Apprise
 - [CrowdSec](https://github.com/hugalafutro/model-hotel/wiki/CrowdSec): Parsers and scenarios for banning abusive clients at the edge
 - [Backup & Restore](#--backup--restore): Creating backups, restoring, critical requirements
+- [Upgrading PostgreSQL](https://github.com/hugalafutro/model-hotel/wiki/Upgrading-PostgreSQL): Moving the database from PostgreSQL 16 to 18 when you choose, and back
 - [High Availability](https://github.com/hugalafutro/model-hotel/wiki/High-Availability): Front Desk control plane + Traefik, drop-in HA across multiple instances
 - [Bellhop](https://github.com/hugalafutro/model-hotel/wiki/Bellhop): Android companion app, pairing, roles, monitoring and operator controls
 - [Development](https://github.com/hugalafutro/model-hotel/wiki/Development): Local setup, build commands, contributing

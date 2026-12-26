@@ -24,6 +24,10 @@ services:
             - ALLOW_HTTP_PROVIDERS=false
             - ALLOW_EMBED=false
             - DATA_DIR=/data
+            # true for ONE start: set up an empty database on an instance that
+            # ran before (wiki: Upgrading PostgreSQL). Then remove it and run
+            # "docker compose up -d": a plain restart keeps the old value.
+            - ALLOW_EMPTY_DATABASE=${ALLOW_EMPTY_DATABASE:-false}
             - RATE_LIMIT_ENABLED=true
             - DEBUG_LOG=false
             - CORS_ORIGINS=http://localhost:5173,http://localhost:${HOST_PORT:-8081}
@@ -59,7 +63,10 @@ services:
                 condition: service_healthy
 
     db:
-        image: postgres:16-alpine
+        # PostgreSQL 16 unless .env sets POSTGRES_MAJOR. New installs set 18 there.
+        # An existing install stays on 16 until it is upgraded (wiki: Upgrading
+        # PostgreSQL). Changing the number alone does not upgrade the data.
+        image: postgres:${POSTGRES_MAJOR:-16}-alpine
         labels:
             app.group: model-hotel
         command: ["postgres", "-c", "log_min_error_statement=panic",
@@ -68,6 +75,8 @@ services:
             - POSTGRES_USER=${POSTGRES_USER:-modelhotel}
             - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
             - POSTGRES_DB=${POSTGRES_DB:-modelhotel}
+            # Keeps the data in the mounted folder on every PostgreSQL version.
+            - PGDATA=/var/lib/postgresql/data
         volumes:
             - ./.data/pgdata:/var/lib/postgresql/data
         restart: unless-stopped

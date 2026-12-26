@@ -340,7 +340,10 @@ func (h *BackupHandler) restoreClient(ctx context.Context, w http.ResponseWriter
 		respondError(w, "failed to read the uploaded dump", err, http.StatusInternalServerError)
 		return pgClient{}, false
 	}
-	client, cerr := resolvePgClient(ctx, h.databaseURL)
+	// The request's deadline may have passed while the upload was read (the
+	// /api group allows 60 seconds), so the version read does not inherit it:
+	// readServerVersionNum bounds itself.
+	client, cerr := resolvePgClient(context.WithoutCancel(ctx), h.databaseURL)
 	if cerr != nil {
 		debuglog.Error("backup: restore rejected, no usable PostgreSQL client",
 			"server_major", cerr.ServerMajor, "client_majors", cerr.ClientMajors)

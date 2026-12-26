@@ -869,3 +869,78 @@ func TestWriteTokenFileAtomic_FailureRemovesTempFile(t *testing.T) {
 		})
 	}
 }
+
+// The folder sync that makes the admin-token rename durable reports what the
+// kernel answers: nothing for a folder on a real file system, the open error for
+// a folder that is not there, and the fsync error where the file system has no
+// fsync for folders (/proc answers EINVAL).
+func TestSyncDir(t *testing.T) {
+	if err := syncDir(t.TempDir()); err != nil {
+		t.Errorf("syncDir on a temp folder = %v, want nil", err)
+	}
+	if err := syncDir(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("syncDir on a missing folder = %v, want fs.ErrNotExist", err)
+	}
+	if err := syncDir("/proc"); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("syncDir on /proc = %v, want EINVAL", err)
+	}
+}
+
+// TestTokenFileExists covers the startup guard's signal: any admin-token entry
+// counts as a previous start (also an empty file or a dangling symbolic link),
+// a missing one does not, and a status error other than "does not exist" is
+// returned to the caller.
+func TestTokenFileExists(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		got, err := TokenFileExists(t.TempDir())
+		if err != nil || got {
+			t.Fatalf("TokenFileExists() = %v, %v; want false, nil", got, err)
+		}
+	})
+
+	t.Run("empty", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "admin-token"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(dir)
+		if err != nil || !got {
+			t.Fatalf("TokenFileExists() = %v, %v; want true, nil", got, err)
+		}
+	})
+
+	t.Run("dangling symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Symlink(filepath.Join(dir, "gone"), filepath.Join(dir, "admin-token")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(dir)
+		if err != nil || !got {
+			t.Fatalf("TokenFileExists() = %v, %v; want true, nil", got, err)
+		}
+	})
+
+	t.Run("present", func(t *testing.T) {
+		dir := t.TempDir()
+		if _, _, err := New(dir, ""); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(dir)
+		if err != nil || !got {
+			t.Fatalf("TokenFileExists() = %v, %v; want true, nil", got, err)
+		}
+	})
+
+	t.Run("stat error", func(t *testing.T) {
+		// A data directory that is a regular file makes the stat fail with
+		// ENOTDIR, which is not "does not exist".
+		notDir := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := TokenFileExists(notDir)
+		if !errors.Is(err, syscall.ENOTDIR) || got {
+			t.Fatalf("TokenFileExists() = %v, %v; want false, ENOTDIR", got, err)
+		}
+	})
+}

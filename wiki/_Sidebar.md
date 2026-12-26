@@ -23,6 +23,7 @@
 - 🧭 [[High Availability]]
 - 📱 [[Bellhop]]
 - 🧱 [[CrowdSec]]
+- 🐘 [[Upgrading PostgreSQL]]
 
 ### Reference
 
