@@ -1533,6 +1533,20 @@ script again. If the dashboard does not open or shows none of your data, delete 
 prints. For `.data/pgdata-16.new` (left by a rollback), your data in `.data/pgdata` was not
 changed by it. Delete it with the command the message prints, then run the script again.
 
+### The upgrade script says "The app container was not created from the configuration this script reads here"
+
+The script compares the running app container with what `docker compose` would create from
+the folder and shell it runs in. They differ when `.env` or a compose file changed since the
+last start, or when you start the deployment in another way than the script does (with
+`--env-file`, with `COMPOSE_FILE` set, through a tool that passes its own settings). At the
+end of a run the script starts the deployment, and that would create the app anew with the
+settings it reads: with another `MASTER_KEY`, for one, the app could no longer read its
+provider keys.
+
+Run the script the way you start the deployment: in the same folder, with the same
+`COMPOSE_FILE` and `.env`. If you changed `.env` or a compose file on purpose, apply it first
+with `docker compose up -d`, check that the app works, then run the script again.
+
 ### "STOPPED at Step 9: Another program is connected to the database"
 
 With the app stopped, something else still uses the database: an admin tool, a sidecar

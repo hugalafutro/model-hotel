@@ -135,7 +135,14 @@ func writeTokenFileAtomic(path string, data []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return syncDir(filepath.Dir(path))
+	// A token file that is in place but not known to be on disk is taken away
+	// again: the caller fails without having shown the token, and a file left
+	// behind would make the next start load a hash nobody has the token for.
+	if err := syncDir(filepath.Dir(path)); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // syncDir writes a folder's entries to disk. A rename is durable only after

@@ -50,7 +50,7 @@ SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap start
   rollback-confirm roundtrip-folder roundtrip-dump dump-damaged failures after-swap half-swap)
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar sidecar-parent no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
-  shell-major database-url old-app-image env-file locked locked-data no-terminal)
+  shell-major database-url old-app-image env-file app-drift locked locked-data no-terminal)
 FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db default-db-late closed-db template-db repl-slot repl-slot-late extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
@@ -891,9 +891,15 @@ sc_check_only() {
   write_override "$IMAGE" $'    environment:\n      DATABASE_URL:'
   [ "$(docker compose config --format json | jq -r '.services.app.environment | has("DATABASE_URL") and .DATABASE_URL == null')" = true ] ||
     fail "compose does not print a passed-through, unset DATABASE_URL as null"
+  # Applied, as an operator's override is: the script refuses an app container that was not
+  # created from the files it reads.
+  docker compose up -d
+  wait_health || fail "the stack did not come up with DATABASE_URL passed through"
   pgup check-passthrough --check
   expect_rc 0 "--check with DATABASE_URL passed through and unset"
   write_override
+  docker compose up -d
+  wait_health || fail "the stack did not come back without the override"
   # Control: the same --check must refuse when there is something to refuse.
   rw_sh <<<'mkdir /d/pgdata-18.new'
   pgup check-control --check
@@ -1026,6 +1032,11 @@ refusal_case() {
     LOCKER=$!
     sleep 1
     ere='Another run of this script is going on with the data folder' ;;
+  app-drift)
+    # .env changed since the app container was created (here: another MASTER_KEY). The
+    # "up -d" at the end of a run would create the app anew with it.
+    sed -i 's/^MASTER_KEY=.*/MASTER_KEY=pgup-another-master-key-not-a-real-secret-0000000/' "$FX/.env"
+    ere='REFUSED at the final checks: The app container was not created from the configuration this script reads here' ;;
   no-terminal)
     args=()
     ere='not a terminal' ;;
@@ -1038,6 +1049,7 @@ refusal_case() {
     wait "$LOCKER" 2>/dev/null || true
   fi
   snapshot "$FX/work/r-$c.1"
+  [ "$c" != app-drift ] || sed -i "s/^MASTER_KEY=.*/MASTER_KEY=$MASTER_KEY/" "$FX/.env"
   expect_rc 1 "refusal $c"
   out_has "$ere" "refusal $c"
   same_snapshot "$FX/work/r-$c.0" "$FX/work/r-$c.1" "refusal $c"

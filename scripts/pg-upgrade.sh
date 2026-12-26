@@ -1437,6 +1437,20 @@ for i in "$IMG16" "$IMG18"; do
 done
 OWNER=$(stat -c %u:%g -- "$DATA")
 
+# Last of the guards, so that a compose file that is wrong in itself is named first.
+# The app container must come from the configuration this run reads. Where it does not (.env
+# or a compose file changed since the last start, or the deployment is started with an
+# --env-file or other COMPOSE_* variables than this shell has), the "up -d" at the end would
+# create it anew with other settings, and the fingerprint of the database would not show it.
+acid=$(docker compose ps -aq app) || die "Could not list the app container (message above)."
+if [[ -n $acid ]]; then
+	have=$(xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' <<<"$acid" | sort -u) ||
+		die "Could not read the app container (message above)."
+	want=$(docker compose config --hash app) || die "docker compose config failed (its message is above)."
+	[[ -z $have || "app $have" == "$want" ]] ||
+		die "The app container was not created from the configuration this script reads here (.env, the compose files, the COMPOSE_ variables of this shell). Starting the deployment from here would create it anew with other settings: with another MASTER_KEY, for one, the app could no longer read its provider keys." \
+			"Run this script the way you start the deployment: in the same folder, with the same COMPOSE_FILE and .env. If you changed .env or a compose file since the last start, apply that first ($DCQ up -d), check that the app works, then run this script again."
+fi
 if [[ $MODE == upgrade ]]; then
 	if ((CHECK)); then
 		printf '\nAll checks passed. Nothing was changed.\n'
