@@ -938,12 +938,14 @@ write_pgup() {
 # no_other_clients: the app is stopped, so any other session on the server (a sidecar from
 # an override, a tool on a published port) could write a change that the dump and the
 # fingerprint both miss. A session on another database of the server counts too: it could
-# put a table there after step 9 found none. Waits a little for sessions that are just closing.
+# put a table there after step 9 found none. A replication connection (walsender) counts as
+# well: a standby or a WAL receiver that attached after step 9 takes no transaction ID and
+# needs no slot, and it would be left behind. Waits a little for sessions that are just closing.
 no_other_clients() {
 	local i who
 	for ((i = 0; i < 15; i++)); do
 		who=$(psql_in db <<<"SELECT coalesce(string_agg(coalesce(nullif(application_name, ''), 'a program') || ' from ' || coalesce(host(client_addr), 'inside the db container') || CASE WHEN datname <> current_database() THEN ' on the database ' || datname ELSE '' END, ', '), '')
-			FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid();") ||
+			FROM pg_stat_activity WHERE backend_type IN ('client backend', 'walsender') AND pid <> pg_backend_pid();") ||
 			die "Could not read the open sessions of the database (message above)."
 		if [[ -z $who ]]; then return 0; fi
 		sleep 1

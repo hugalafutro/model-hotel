@@ -1550,8 +1550,9 @@ with `docker compose up -d`, check that the app works, then run the script again
 ### "STOPPED at Step 9: Another program is connected to the database"
 
 With the app stopped, something else still uses the database: an admin tool, a sidecar
-service from a `docker-compose.override.yml`, or a program on a published database port. The
-message names it and where it connects from. Stop it, bring the app back with the printed
+service from a `docker-compose.override.yml`, a program on a published database port, or a
+standby server or WAL receiver that reads the server's changes. The same message at step 10
+means it connected while the dump ran. The message names it and where it connects from. Stop it, bring the app back with the printed
 `docker compose up -d`, and run the script again. See
 [If it stops before the swap](#if-it-stops-before-the-swap-exit-2).
 

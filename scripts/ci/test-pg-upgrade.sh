@@ -51,7 +51,7 @@ SCENARIOS=(check-only refusals rollback-refusals stays-on-16 template-trap start
 REFUSAL_CASES=(leftover-pg16 leftover-new leftover-container other-project linked-mount sidecar sidecar-parent no-dotenv db-image-pinned
   wal-env wal-args wal-link nested-mount tablespace db-user
   shell-major database-url old-app-image env-file app-drift locked locked-data no-terminal)
-FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db default-db-late closed-db template-db repl-slot repl-slot-late extra-role mismatch changed late-write damaged one-copy swap sigterm)
+FAILURE_CASES=(kill truncate disk stuck-docker stuck-log client default-db default-db-late closed-db template-db repl-slot repl-slot-late walsender-late extra-role mismatch changed late-write damaged one-copy swap sigterm)
 
 usage() {
   echo "::error::usage: $0 <app-image> [scenario ...] | $0 --list"
@@ -1747,6 +1747,21 @@ case " $* " in
 esac
 EOF
     pgup fail-repl-slot-late --yes ;;
+  walsender-late)
+    # A WAL receiver without a slot that attaches while the dump runs: no transaction ID,
+    # nothing in pg_replslot, and not a client backend.
+    ere='STOPPED at Step 10: Another program is connected to the database server [(]pg_receivewal'
+    live_ident >"$FX/work/f-$c.0"
+    docker_shim <<'EOF'
+case " $* " in
+*" exec -T db sh -c exec pg_dump "*)
+  if [ ! -e "$MARK" ]; then
+    "$real" compose exec -d -T db sh -c 'mkdir -p /tmp/pgup-wal && exec pg_receivewal -D /tmp/pgup-wal -U "$POSTGRES_USER"' || exit 98
+    : >"$MARK"
+  fi ;;
+esac
+EOF
+    pgup fail-walsender-late --yes ;;
   template-db)
     # A database of the operator's that is marked as a template. The list of other
     # databases must not skip it: the dump does not carry it.
@@ -1896,6 +1911,9 @@ SH
   [ "$c" != swap ] || rw_sh <<<'rmdir /d/pgdata-pg16'
   [ "$c" != extra-role ] || psql_db <<<'DROP ROLE pgup_reader;' || fail "failure $c: could not drop the role"
   [ "$c" != closed-db ] || psql_db <<<'ALTER DATABASE postgres ALLOW_CONNECTIONS true;' || fail "failure $c: could not open the postgres database again"
+  # The receiver was started in the db container, which this stop never restarted.
+  [ "$c" != walsender-late ] || docker compose exec -T db sh -c 'pkill -x pg_receivewal; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x pg_receivewal >/dev/null || exit 0; sleep 1; done; exit 1' ||
+    fail "failure $c: could not end the WAL receiver"
   [ "$c" != repl-slot-late ] || psql_db <<<"SELECT pg_drop_replication_slot('pgup_slot');" >/dev/null ||
     fail "failure $c: could not drop the replication slot"
   [ "$c" != repl-slot ] || psql_db <<<"SELECT pg_drop_replication_slot('pgup_slot'); DROP SUBSCRIPTION pgup_sub;" >/dev/null ||
